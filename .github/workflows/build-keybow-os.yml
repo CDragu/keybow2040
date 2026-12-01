@@ -27,12 +27,13 @@ jobs:
           python3 -m unittest discover -s pi/tests -v
           python3 -m unittest discover -s keybow_net/tests -v
       - name: Build experimental ARMv6 system
+        env:
+          OUTPUT_DIR: ${{ github.workspace }}/keybow-build-output
         run: ./os/scripts/build.sh
       - name: Upload experimental build output
         uses: actions/upload-artifact@v4
         with:
           name: experimental-keybow-buildroot-output-not-an-sd-release
-          path: |
-            ../keybow-build-output/images/
+          path: keybow-build-output/images/
           if-no-files-found: error
           retention-days: 7
