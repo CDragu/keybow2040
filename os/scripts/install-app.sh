@@ -13,6 +13,7 @@ for module in __init__.py effects.py pairing.py protocol.py; do
 done
 install -m 0644 "$repo/os/runtime/configure.py" "$dest/configure.py"
 install -m 0644 "$repo/os/runtime/supervisor.py" "$dest/supervisor.py"
+install -m 0644 "$repo/os/runtime/startup_leds.py" "$dest/startup_leds.py"
 install -d "$target/etc/init.d"
 install -m 0755 "$repo/os/init/S99keybow" "$target/etc/init.d/S99keybow"
 install -m 0644 "$repo/os/vendor/keybow/__init__.py" "$dest/keybow/__init__.py"

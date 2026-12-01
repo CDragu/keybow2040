@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 OS = Path(__file__).resolve().parents[1]
-FILES = ['etc/init.d/S99keybow', 'opt/keybow/supervisor.py', 'opt/keybow/configure.py',
+FILES = ['etc/init.d/S99keybow', 'opt/keybow/supervisor.py', 'opt/keybow/configure.py', 'opt/keybow/startup_leds.py',
          'opt/keybow/pi/bridge.py', 'opt/keybow/pi/service.py',
          'opt/keybow/keybow_net/protocol.py', 'opt/keybow/keybow/__init__.py',
          'usr/share/licenses/keybow-python/LICENSE',

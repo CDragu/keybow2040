@@ -12,6 +12,7 @@ import subprocess
 import time
 
 import configure
+import startup_leds
 
 LOG = logging.getLogger('keybow.startup')
 BOOT = Path('/boot')
@@ -80,14 +81,17 @@ def mount_boot():
 
 
 class Supervisor:
-    def __init__(self, boot=BOOT, runtime=RUNTIME, spawn=subprocess.Popen):
+    def __init__(self, boot=BOOT, runtime=RUNTIME, spawn=subprocess.Popen,
+                 display=None):
         self.boot, self.runtime = boot, runtime
+        self.display = display if display is not None else startup_leds.Display()
         self.wifi = Child('wifi', ['/usr/sbin/wpa_supplicant', '-i', 'wlan0',
                                    '-c', str(runtime / 'wpa.conf')], spawn)
         self.dhcp = Child('dhcp', ['/sbin/udhcpc', '-f', '-i', 'wlan0',
                                    '-s', '/usr/share/udhcpc/default.script'], spawn)
         self.bridge = Child('bridge', ['/usr/bin/python3', '-m', 'pi.bridge',
-                                       '--config', str(runtime / 'pi.json')], spawn)
+                                       '--config', str(runtime / 'pi.json'),
+                                       '--startup-diagnostics'], spawn)
         self.next_config_check = 0
         self.wifi_ready = self.pair_ready = False
 
@@ -109,11 +113,21 @@ class Supervisor:
         else:
             self.dhcp.stop()
         if self.pair_ready:
-            self.bridge.tick(now)
+            # Close SPI before every start/restart. The bridge owns all LEDs
+            # while alive, including network diagnostics and offline recovery.
+            self.display.release()
+            bridge_running = self.bridge.tick(now)
+        else:
+            bridge_running = False
+        if not bridge_running:
+            stage = ('wifi_config' if not self.wifi_ready else
+                     'pair_config' if not self.pair_ready else 'bridge')
+            self.display.show(stage, now)
 
     def stop(self):
         for child in (self.bridge, self.dhcp, self.wifi):
             child.stop()
+        self.display.release()
 
 
 def main():
@@ -131,16 +145,38 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    while not stopping and not mount_boot():
-        LOG.warning('Read-only boot partition unavailable; retrying')
-        time.sleep(RETRY_SECONDS)
+    display = startup_leds.Display()
+    started = time.monotonic()
+    try:
+        display.show('starting', started)
+        while not stopping:
+            now = time.monotonic()
+            pixels = startup_leds.self_test_frame(now - started)
+            if pixels is None:
+                break
+            display.show('led_test', now, pixels)
+            time.sleep(0.05)
+        next_mount = 0
+        mounted = False
+        while not stopping and not mounted:
+            now = time.monotonic()
+            if now >= next_mount:
+                mounted = mount_boot()
+                next_mount = now + RETRY_SECONDS
+                if not mounted:
+                    LOG.warning('Read-only boot partition unavailable; retrying')
+            if not mounted:
+                display.show('boot', now)
+                time.sleep(0.05)
+    finally:
+        display.release()
     if stopping:
         return
     supervisor = Supervisor()
     try:
         while not stopping:
             supervisor.tick(time.monotonic())
-            time.sleep(1)
+            time.sleep(0.05)
     finally:
         supervisor.stop()
 

@@ -13,7 +13,8 @@ been booted on hardware. The candidate image includes the existing Pi bridge,
 original-board Python library and GPIO/SPI dependencies. An experimental BusyBox
 service mounts the boot partition read-only, imports credentials into RAM, and
 starts Wi-Fi, DHCP and the bridge with bounded restart delays. It has not been
-validated on a Pi. Detailed boot/failure LEDs, complete release packaging,
+validated on a Pi. Startup LED diagnostics are included, with automated tests;
+physical validation, complete release packaging,
 licensing and hardware acceptance remain outstanding. See the
 [OS plan](../docs/keybow-ai-os-plan.md) for the acceptance criteria.
 
@@ -68,3 +69,50 @@ It accepts one WPA2-Personal network with a printable ASCII passphrase of
 files on FAT32 are plaintext, so keep the card and pairing export private.
 Do not commit real credentials, paste them into build logs, or upload them as
 GitHub artifacts.
+
+## Startup LED diagnostics
+
+The custom OS tests all 12 LEDs in red, green and blue, then walks a cyan
+pixel through keys 0–11. This takes about 2.1 seconds after userspace reaches
+the startup service. It tests LED output, not physical switch operation.
+Before this point, firmware/kernel failures cannot be reported on the Keybow;
+use the Pi activity LED or a development console.
+
+After configuration import, the bridge initializes GPIO and SPI and shows
+four purple keys. A blue chase on the first six keys means Wi-Fi association;
+six steady blue keys plus a chase on the remaining six means DHCP is pending.
+All-green for one second means WPA association **and** a usable IPv4 address.
+Amber breathing means the desktop connection/state sync is pending. After an
+authenticated connection and its first state message, existing app effects
+take over. Diagnostic LEDs return on disconnect; stale approval arming is
+cleared by the existing bridge logic. Fast desktop connections may go directly
+to app effects. Only the current LED owner writes SPI: the supervisor closes
+its SPI handle before starting/restarting the bridge, and resumes diagnostics
+only after that process exits.
+
+Failures repeat red flashes with a dark pause between groups:
+
+| Flashes | Meaning |
+| --- | --- |
+| 1 | Read-only boot partition could not be mounted |
+| 2 | Wi-Fi configuration missing or invalid |
+| 3 | Pairing configuration missing or invalid |
+| 4 | Wi-Fi driver/control interface unavailable |
+| 5 | WPA supplicant reported authentication failure |
+| 6 | Association has not completed after 30 seconds |
+| 7 | Associated, but no usable IPv4 address after 30 seconds |
+| 8 | No authenticated desktop state after 15 seconds of network readiness |
+| 9 | Desktop authentication/protocol validation failed |
+| 10 | Bridge exited or could not start; restart pending |
+
+Association timeout alone cannot distinguish an absent AP from every kind of
+authentication failure. Code 5 requires an explicit WPA failure event. A peer
+that closes the socket without a protocol error may appear as code 8 rather
+than 9. Diagnostics never print credentials, SSIDs or addresses. Network
+status is sampled once per second from the local WPA control socket and IPv4
+interface state, with bounded socket waits. Flashing does not pause retries;
+boot mounts and failed child processes retry every ten seconds. Missing
+configuration is checked again every ten seconds, although a read-only card
+normally needs editing on a PC and rebooting. SPI failures are logged and
+retried without blocking network startup; broken LED hardware cannot display
+its own error. Hardware, timing and recovery still need physical Pi testing.

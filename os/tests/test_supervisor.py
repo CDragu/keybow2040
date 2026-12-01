@@ -10,6 +10,17 @@ sys.path.insert(0, str(RUNTIME))
 import supervisor
 
 
+class Display:
+    def __init__(self):
+        self.events = []
+
+    def release(self):
+        self.events.append('release')
+
+    def show(self, stage, now):
+        self.events.append(stage)
+
+
 class Process:
     def __init__(self, argv):
         self.argv = argv
@@ -41,10 +52,13 @@ class SupervisorTests(unittest.TestCase):
         self.started = []
 
         def spawn(argv, **kwargs):
+            if 'pi.bridge' in argv:
+                self.assertEqual(self.display.events[-1], 'release')
             p = Process(argv)
             self.started.append(p)
             return p
-        self.supervisor = supervisor.Supervisor(self.boot, self.runtime, spawn)
+        self.display = Display()
+        self.supervisor = supervisor.Supervisor(self.boot, self.runtime, spawn, self.display)
         self.addCleanup(self.tmp.cleanup)
 
     def write_wifi(self):
@@ -97,10 +111,26 @@ class SupervisorTests(unittest.TestCase):
         self.supervisor.tick(0)
         self.started[0].code = 1
         self.supervisor.tick(1)
+        self.assertEqual(self.display.events[-1], 'wifi_config')
         self.supervisor.tick(10)
         self.assertEqual(len(self.started), 1)
         self.supervisor.tick(11)
         self.assertEqual(len(self.started), 2)
+        self.assertEqual(self.display.events[-1], 'release')
+
+    def test_configuration_failures_are_visible(self):
+        self.supervisor.tick(0)
+        self.assertEqual(self.display.events[-1], 'wifi_config')
+        self.write_wifi()
+        self.supervisor.tick(10)
+        self.assertEqual(self.display.events[-1], 'pair_config')
+
+    def test_supervisor_does_not_paint_over_running_bridge(self):
+        self.write_pair()
+        self.supervisor.tick(0)
+        self.supervisor.tick(1)
+        self.assertEqual(self.display.events, ['release', 'release'])
+        self.assertIn('--startup-diagnostics', self.started[0].argv)
 
 
 if __name__ == '__main__':
