@@ -1,0 +1,36 @@
+# Keybow AI OS: experimental build foundation
+
+This directory is an unfinished development starting point for the original
+12-key Keybow and Raspberry Pi Zero WH. It is **not a usable OS or SD-card
+release**. Do not install it on your card. The existing Raspberry Pi OS Lite
+implementation remains available in [pi/README.md](../pi/README.md).
+
+The configuration starts from Buildroot 2025.02.9's Pi Zero W configuration
+and selects ARM1176, a compressed RAM root filesystem, Python, Wi-Fi firmware
+and WPA supplicant. The configuration and boot templates have not yet passed a
+full build or hardware boot. In particular, the application, GPIO and SPI
+Python libraries, configuration import, network startup, supervision, LEDs,
+release packaging and licensing are not implemented here. See the
+[OS plan](../docs/keybow-ai-os-plan.md) for the acceptance criteria.
+
+## Developer build attempt
+
+On a Linux machine with the [Buildroot host prerequisites](https://buildroot.org/downloads/manual/manual.html#requirement), Git, network access and adequate disk space:
+
+```sh
+./os/scripts/build.sh
+```
+
+This clones Buildroot tag `2025.02.9`, verifies the resolved commit
+`a6758069c24166b757580af1ea30d3304d9fd5d1` and refuses a modified checkout.
+The Buildroot checkout and output default to sibling directories outside the
+repository. Set `BUILDROOT_DIR` and `OUTPUT_DIR` to choose different paths.
+Existing checkouts must already be at the pinned commit. The script applies the
+configuration on each invocation. Buildroot downloads further source archives;
+network access and source availability are required. This is not yet a
+reproducible release, even if the command succeeds.
+
+The files under `boot/` are draft templates; the build does not currently
+package or install them. Wi-Fi and pairing credentials must never be committed.
+No SD card should be written until the complete image, installer and physical
+acceptance tests are ready.
