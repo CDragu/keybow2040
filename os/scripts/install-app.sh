@@ -11,5 +11,6 @@ done
 for module in __init__.py effects.py pairing.py protocol.py; do
     install -m 0644 "$repo/keybow_net/$module" "$dest/keybow_net/$module"
 done
+install -m 0644 "$repo/os/runtime/configure.py" "$dest/configure.py"
 install -m 0644 "$repo/os/vendor/keybow/__init__.py" "$dest/keybow/__init__.py"
 install -m 0644 "$repo/os/vendor/keybow/LICENSE" "$target/usr/share/licenses/keybow-python/LICENSE"

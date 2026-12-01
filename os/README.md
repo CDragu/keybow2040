@@ -43,3 +43,25 @@ runner and uploads Buildroot output if the build succeeds. The artifact is for
 developers: it is not packaged for an SD card and does not contain a complete
 Keybow AI OS. See [HARDWARE.md](HARDWARE.md) for the original switch and LED
 mapping. Check the Actions run and logs before relying on any build output.
+
+## Configuration importer (development)
+
+The image includes `configure.py`, a tested parser for the proposed
+`wifi.conf` and existing Pi pairing export. It creates a new mode-0600 file
+for use in RAM and refuses to overwrite an existing output. The boot service
+is not wired up yet: copying configuration to an SD card will not configure
+this experimental build. The Wi-Fi input format under development is:
+
+```ini
+[network]
+ssid=YourNetwork
+password=YourPassword
+country=GB
+```
+
+It accepts one WPA2-Personal network with a printable ASCII passphrase of
+8–63 characters (or a 64-digit hexadecimal PSK). The SSID is UTF-8, up to
+32 bytes; country is an uppercase two-letter regulatory code. Configuration
+files on FAT32 are plaintext, so keep the card and pairing export private.
+Do not commit real credentials, paste them into build logs, or upload them as
+GitHub artifacts.
