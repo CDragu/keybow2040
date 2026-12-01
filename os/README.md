@@ -34,3 +34,11 @@ The files under `boot/` are draft templates; the build does not currently
 package or install them. Wi-Fi and pairing credentials must never be committed.
 No SD card should be written until the complete image, installer and physical
 acceptance tests are ready.
+
+## GitHub build
+
+The experimental GitHub Actions workflow builds this configuration on a Linux
+runner and uploads Buildroot output if the build succeeds. The artifact is for
+developers: it is not packaged for an SD card and does not contain a complete
+Keybow AI OS. See [HARDWARE.md](HARDWARE.md) for the original switch and LED
+mapping. Check the Actions run and logs before relying on any build output.
