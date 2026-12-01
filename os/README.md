@@ -1,21 +1,21 @@
-# Keybow AI OS: experimental build foundation
+# Keybow AI OS: experimental FAT32 boot package
 
-This directory is an unfinished development starting point for the original
-12-key Keybow and Raspberry Pi Zero WH. It is **not a usable OS or SD-card
-release**. Do not install it on your card. The existing Raspberry Pi OS Lite
-implementation remains available in [pi/README.md](../pi/README.md).
+This directory builds a custom OS for the original 12-key Keybow and Raspberry
+Pi Zero W/WH. The FAT32 package is an **experimental hardware-test build**, not
+a physically validated release. Use a spare card for initial testing. The
+existing implementation remains available in [pi/README.md](../pi/README.md).
 
 The configuration starts from Buildroot 2025.02.9's Pi Zero W configuration
 and selects ARM1176, a compressed RAM root filesystem, Python, Wi-Fi firmware
-and WPA supplicant. A previous baseline compiled; the integration with the
-application and startup is still being verified by GitHub Actions and has not
-been booted on hardware. The candidate image includes the existing Pi bridge,
+and WPA supplicant. The application/startup image passed the GitHub build and
+filesystem checks; it has not been booted on hardware. The image includes the existing Pi bridge,
 original-board Python library and GPIO/SPI dependencies. An experimental BusyBox
 service mounts the boot partition read-only, imports credentials into RAM, and
 starts Wi-Fi, DHCP and the bridge with bounded restart delays. It has not been
 validated on a Pi. Startup LED diagnostics are included, with automated tests;
-physical validation, complete release packaging,
-licensing and hardware acceptance remain outstanding. See the
+physical validation and hardware acceptance remain outstanding. CI now
+assembles a flat FAT32 ZIP with checksums, notices and a separate source
+collection. This packaging update still needs its first complete CI build. See the
 [OS plan](../docs/keybow-ai-os-plan.md) for the acceptance criteria.
 
 ## Developer build attempt
@@ -35,26 +35,57 @@ configuration on each invocation. Buildroot downloads further source archives;
 network access and source availability are required. This is not yet a
 reproducible release, even if the command succeeds.
 
-The files under `boot/` are draft templates; the build does not currently
-package or install them. Wi-Fi and pairing credentials must never be committed.
-No SD card should be written until the complete image, installer and physical
-acceptance tests are ready.
+The files under `boot/` supply the packaged configuration and setup guide.
+Wi-Fi and pairing credentials must never be committed. `rdinit=/init` uses
+Buildroot's initramfs wrapper to mount devtmpfs before BusyBox init; the service
+explicitly loads the modular Wi-Fi and SPI drivers before starting Python.
 
 ## GitHub build
 
-The experimental GitHub Actions workflow builds this configuration on a Linux
-runner and uploads Buildroot output if the build succeeds. The artifact is for
-developers: it is not packaged for an SD card and does not contain a complete
-Keybow AI OS. See [HARDWARE.md](HARDWARE.md) for the original switch and LED
-mapping. Check the Actions run and logs before relying on any build output.
+The experimental GitHub Actions workflow runs the tests, builds the ARMv6
+system, checks the rootfs, collects Buildroot legal-info, and packages the boot
+files. Its outputs are:
+
+- `keybow-ai-os-experimental-fat32`: contains `keybow-ai-os.zip` and its SHA-256
+  checksum. Unpack the artifact download first; then extract the inner boot ZIP
+  directly to a spare card's first FAT32 primary partition (MBR).
+- `keybow-os-legal-info`: license manifests/notices, collected package sources,
+  the exact application source and Buildroot recipes. Retain this with the
+  binary package; review Buildroot's collection README before redistribution.
+- `experimental-keybow-buildroot-output-not-an-sd-release`: raw development
+  output for diagnosing failures; this is not the FAT32 package.
+
+The packager whitelists boot firmware, the ARM zImage, the Pi Zero W DTB and
+the compressed rootfs, and puts those files at ZIP root. It checks the init
+wrapper, startup module loading, DHCP script, Python hardware modules, wireless
+drivers/firmware and firmware symlink targets. Unrelated image files and real
+settings are excluded. `VERSION.json` records source revisions; `SHA256SUMS`
+covers every packaged file except itself. Matching input bytes/revision/epoch
+produce matching ZIP bytes with the same Python/zlib environment. This does
+not establish reproducibility of the Buildroot compilation itself.
+
+To package an existing successful build after collecting legal-info:
+
+```sh
+./os/scripts/build.sh legal-info
+python3 os/scripts/package.py --images ../keybow-build-output/images \
+  --legal-info ../keybow-build-output/legal-info --output ../keybow-release \
+  --revision "$(git rev-parse HEAD)" --epoch "$(git show -s --format=%ct HEAD)"
+python3 os/scripts/package.py --verify ../keybow-release/keybow-ai-os.zip
+```
+
+The ZIP includes `README.txt` with setup and LED instructions. Copy
+`wifi.conf.example` to `wifi.conf`, edit it, and add the Windows pairing export
+as `pi-pairing.json`; neither real settings file is shipped. No separate OS
+installation is required. See [HARDWARE.md](HARDWARE.md) for the switch/LED
+mapping. A successful package check does not prove that the Pi boots.
 
 ## Configuration importer (development)
 
 The image includes `configure.py`, a tested parser for the proposed
 `wifi.conf` and existing Pi pairing export. It creates a new mode-0600 file
 for use in RAM and refuses to overwrite an existing output. The experimental boot service looks for `wifi.conf` and `pi-pairing.json` on
-the boot partition. This has not been validated on a Pi or packaged into an
-installable release. The Wi-Fi input format under development is:
+the boot partition. This has not been validated on a Pi. The Wi-Fi format is:
 
 ```ini
 [network]

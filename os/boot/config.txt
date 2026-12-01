@@ -1,6 +1,7 @@
 start_file=start.elf
 fixup_file=fixup.dat
 kernel=zImage
+device_tree=bcm2708-rpi-zero-w.dtb
 initramfs rootfs.cpio.gz followkernel
 dtparam=spi=on
-gpu_mem=16
+gpu_mem=32

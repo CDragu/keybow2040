@@ -30,7 +30,7 @@ class FoundationTests(unittest.TestCase):
         cmdline = (ROOT / "boot/cmdline.txt").read_text()
         self.assertIn("initramfs rootfs.cpio.gz followkernel", config)
         self.assertIn("dtparam=spi=on", config)
-        self.assertIn("rdinit=/sbin/init", cmdline)
+        self.assertIn("rdinit=/init", cmdline)
         self.assertNotIn("root=/dev/mmc", cmdline)
 
 

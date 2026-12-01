@@ -2,6 +2,11 @@
 # Buildroot BusyBox init; all service state is in RAM.
 case "$1" in
   start)
+    # This initramfs uses devtmpfs without a hotplug module loader.
+    # modprobe resolves dependencies, including cfg80211 and brcmutil.
+    for module in spi-bcm2835 spidev brcmfmac; do
+      /sbin/modprobe "$module" || echo "Keybow: module $module unavailable" >&2
+    done
     start-stop-daemon -S -b -m -p /run/keybow-supervisor.pid \
       -x /usr/bin/python3 -- /opt/keybow/supervisor.py
     ;;
