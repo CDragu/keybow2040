@@ -30,6 +30,8 @@ jobs:
         env:
           OUTPUT_DIR: ${{ github.workspace }}/keybow-build-output
         run: ./os/scripts/build.sh
+      - name: Check application and hardware modules in rootfs
+        run: ./os/scripts/check-rootfs.sh keybow-build-output/images/rootfs.cpio.gz
       - name: Upload experimental build output
         uses: actions/upload-artifact@v4
         with:

@@ -8,9 +8,10 @@ implementation remains available in [pi/README.md](../pi/README.md).
 The configuration starts from Buildroot 2025.02.9's Pi Zero W configuration
 and selects ARM1176, a compressed RAM root filesystem, Python, Wi-Fi firmware
 and WPA supplicant. The configuration and boot templates have not yet passed a
-full build or hardware boot. In particular, the application, GPIO and SPI
-Python libraries, configuration import, network startup, supervision, LEDs,
-release packaging and licensing are not implemented here. See the
+full build or hardware boot. The image now includes the existing Pi bridge and the original-board Python
+library, with GPIO and SPI dependencies. Automatic startup, configuration
+import, network setup, supervision, diagnostic LEDs, complete release
+packaging and licensing remain to be implemented and validated. See the
 [OS plan](../docs/keybow-ai-os-plan.md) for the acceptance criteria.
 
 ## Developer build attempt

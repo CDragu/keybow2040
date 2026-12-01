@@ -19,5 +19,8 @@ if [ -n "$(git -C "$buildroot" status --porcelain)" ]; then
     exit 1
 fi
 mkdir -p "$out"
+# Buildroot expands this variable in the configured post-build script path.
+KEYBOW_REPO=$repo
+export KEYBOW_REPO
 make -C "$buildroot" O="$out" BR2_DEFCONFIG="$repo/os/configs/keybow_pi0w_defconfig" defconfig
 make -C "$buildroot" O="$out" "${@}"
