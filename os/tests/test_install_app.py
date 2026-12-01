@@ -14,7 +14,7 @@ class InstallAppTests(unittest.TestCase):
             root = pathlib.Path(target)
             files = {str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}
             self.assertEqual(files, {
-                'opt/keybow/configure.py', 'opt/keybow/pi/__init__.py', 'opt/keybow/pi/bridge.py',
+                'opt/keybow/configure.py', 'opt/keybow/supervisor.py', 'etc/init.d/S99keybow', 'opt/keybow/pi/__init__.py', 'opt/keybow/pi/bridge.py',
                 'opt/keybow/pi/service.py', 'opt/keybow/keybow_net/__init__.py',
                 'opt/keybow/keybow_net/effects.py', 'opt/keybow/keybow_net/pairing.py',
                 'opt/keybow/keybow_net/protocol.py', 'opt/keybow/keybow/__init__.py',

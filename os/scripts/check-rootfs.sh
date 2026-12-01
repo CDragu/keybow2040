@@ -5,7 +5,7 @@ image=${1:?rootfs.cpio.gz path required}
 listing=$(mktemp)
 trap 'rm -f "$listing"' EXIT HUP INT TERM
 gzip -dc "$image" | cpio -it --quiet > "$listing"
-for path in opt/keybow/configure.py opt/keybow/pi/bridge.py opt/keybow/pi/service.py \
+for path in etc/init.d/S99keybow opt/keybow/supervisor.py opt/keybow/configure.py opt/keybow/pi/bridge.py opt/keybow/pi/service.py \
     opt/keybow/keybow_net/protocol.py opt/keybow/keybow/__init__.py \
     usr/share/licenses/keybow-python/LICENSE; do
     if ! grep -Fxq "./$path" "$listing" && ! grep -Fxq "$path" "$listing"; then
@@ -13,7 +13,7 @@ for path in opt/keybow/configure.py opt/keybow/pi/bridge.py opt/keybow/pi/servic
         exit 1
     fi
 done
-if ! grep -Eq '(^|/)RPi/GPIO[^/]*\.so$' "$listing"; then
+if ! grep -Eq '(^|/)RPi/_GPIO[^/]*\.so$' "$listing"; then
     echo 'Missing compiled RPi.GPIO module' >&2; exit 1
 fi
 if ! grep -Eq '(^|/)spidev[^/]*\.so$' "$listing"; then

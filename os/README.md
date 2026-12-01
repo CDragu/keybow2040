@@ -7,11 +7,14 @@ implementation remains available in [pi/README.md](../pi/README.md).
 
 The configuration starts from Buildroot 2025.02.9's Pi Zero W configuration
 and selects ARM1176, a compressed RAM root filesystem, Python, Wi-Fi firmware
-and WPA supplicant. The configuration and boot templates have not yet passed a
-full build or hardware boot. The image now includes the existing Pi bridge and the original-board Python
-library, with GPIO and SPI dependencies. Automatic startup, configuration
-import, network setup, supervision, diagnostic LEDs, complete release
-packaging and licensing remain to be implemented and validated. See the
+and WPA supplicant. A previous baseline compiled; the integration with the
+application and startup is still being verified by GitHub Actions and has not
+been booted on hardware. The candidate image includes the existing Pi bridge,
+original-board Python library and GPIO/SPI dependencies. An experimental BusyBox
+service mounts the boot partition read-only, imports credentials into RAM, and
+starts Wi-Fi, DHCP and the bridge with bounded restart delays. It has not been
+validated on a Pi. Detailed boot/failure LEDs, complete release packaging,
+licensing and hardware acceptance remain outstanding. See the
 [OS plan](../docs/keybow-ai-os-plan.md) for the acceptance criteria.
 
 ## Developer build attempt
@@ -48,9 +51,9 @@ mapping. Check the Actions run and logs before relying on any build output.
 
 The image includes `configure.py`, a tested parser for the proposed
 `wifi.conf` and existing Pi pairing export. It creates a new mode-0600 file
-for use in RAM and refuses to overwrite an existing output. The boot service
-is not wired up yet: copying configuration to an SD card will not configure
-this experimental build. The Wi-Fi input format under development is:
+for use in RAM and refuses to overwrite an existing output. The experimental boot service looks for `wifi.conf` and `pi-pairing.json` on
+the boot partition. This has not been validated on a Pi or packaged into an
+installable release. The Wi-Fi input format under development is:
 
 ```ini
 [network]

@@ -33,6 +33,7 @@ jobs:
       - name: Check application and hardware modules in rootfs
         run: ./os/scripts/check-rootfs.sh keybow-build-output/images/rootfs.cpio.gz
       - name: Upload experimental build output
+        if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
           name: experimental-keybow-buildroot-output-not-an-sd-release
