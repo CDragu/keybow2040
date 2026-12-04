@@ -34,6 +34,7 @@ class PiClient:
         self.stop = threading.Event()
         self.epoch = 0
         self.connected = False
+        self.diagnostic_error = None
         self.thread = None
         self.held = set()
         self.held_lock = threading.Lock()
@@ -76,6 +77,7 @@ class PiClient:
                                               timeout=3.0) as sock:
                     sock.settimeout(3.0)
                     channel = client_handshake(sock, self.secret)
+                    self.diagnostic_error = None
                     self.epoch += 1
                     connected_epoch = self.epoch
                     self.connected = True
@@ -109,6 +111,7 @@ class PiClient:
                         if channel.expired():
                             raise TimeoutError("Windows link heartbeat timed out.")
             except (OSError, TimeoutError, ConnectionError, ProtocolError) as exc:
+                self.diagnostic_error = 'auth' if isinstance(exc, ProtocolError) else 'unreachable'
                 if connected_epoch is not None:
                     LOG.warning("Disconnected from Windows: %s", exc)
                 else:
@@ -146,10 +149,12 @@ class PiClient:
 class PiBridge:
     """Owns all hardware state; GPIO callback ONLY enqueues timestamped edges."""
 
-    def __init__(self, hardware, client, clock=time.monotonic):
+    def __init__(self, hardware, client, clock=time.monotonic, startup_status=None):
         self.hw = hardware
         self.client = client
         self.clock = clock
+        self.startup_status = startup_status
+        self.state_synced = False
         self.edges = queue.SimpleQueue()
         self.held = set()
         self.armed_ready = set()
@@ -171,6 +176,7 @@ class PiBridge:
         kind, epoch, *data = event
         now = self.clock()
         if kind == "connected":
+            self.state_synced = False
             self.active_epoch = epoch
             self.online_since = now
             self.arm = None
@@ -180,6 +186,7 @@ class PiBridge:
             self.effects.set_phase("idle", now)
             self.effects.trigger("connected", now)
         elif epoch == self.active_epoch and kind == "disconnected":
+            self.state_synced = False
             self.active_epoch = 0
             self.online_since = float("inf")
             self.arm = None
@@ -187,6 +194,7 @@ class PiBridge:
             self.armed_ready.clear()
             self.effects.set_phase("offline", now)
         elif epoch == self.active_epoch and kind == "state":
+            self.state_synced = True
             state = data[0]
             self.effects.set_phase(state["phase"], now)
             new_arm = state.get("arm") if state["phase"] == "approval" else None
@@ -241,6 +249,12 @@ class PiBridge:
 
     def paint(self):
         frame = self.effects.frame(self.clock())
+        if self.startup_status is not None:
+            diagnostic = self.startup_status.frame(
+                self.clock(), bool(self.active_epoch and self.state_synced),
+                getattr(self.client, 'diagnostic_error', None))
+            if diagnostic is not None:
+                frame = diagnostic
         if frame != self.last_frame:
             for index, color in enumerate(frame):
                 self.hw.set_led(index, color)
@@ -249,6 +263,8 @@ class PiBridge:
 
     def close(self):
         self.client.close()
+        if self.startup_status is not None:
+            self.startup_status.close()
         self.hw.close()
 
 
@@ -256,6 +272,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(PI_CONFIG))
     parser.add_argument("--backend", choices=("real", "mock"), default="real")
+    parser.add_argument("--startup-diagnostics", action="store_true",
+                        help="custom Keybow OS boot/network LED diagnostics")
     parser.add_argument("--duration", type=float, default=None,
                         help="optional finite diagnostic runtime, seconds")
     args = parser.parse_args(argv)
@@ -264,8 +282,13 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     host, port, secret = load_config(args.config)
     hw = PimoroniHardware() if args.backend == "real" else MockHardware()
+    startup_status = None
+    if args.startup_diagnostics:
+        from startup_leds import BridgeStatus
+        from diagnostics import bridge_event
+        startup_status = BridgeStatus(report=bridge_event)
     client = PiClient(host, port, secret)
-    bridge = PiBridge(hw, client)
+    bridge = PiBridge(hw, client, startup_status=startup_status)
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda _sig, _frame: stop.set())

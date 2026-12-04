@@ -1,0 +1,75 @@
+name: Experimental Keybow OS build
+on:
+  push:
+    paths:
+      - 'os/**'
+      - '.github/workflows/build-keybow-os.yml'
+  pull_request:
+    paths:
+      - 'os/**'
+      - '.github/workflows/build-keybow-os.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OUTPUT_DIR: ${{ github.workspace }}/keybow-build-output
+      BUILDROOT_DIR: ${{ github.workspace }}/keybow-buildroot
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Buildroot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc cpio rsync unzip wget file libncurses-dev
+      - name: Run hardware-free tests
+        run: |
+          python3 -m unittest discover -s os/tests -v
+          python3 -m unittest discover -s pi/tests -v
+          python3 -m unittest discover -s keybow_net/tests -v
+      - name: Build experimental ARMv6 system
+        run: ./os/scripts/build.sh
+      - name: Check built kernel GPIO compatibility
+        run: python3 os/scripts/check-kernel-gpio.py keybow-build-output/build/linux-custom
+      - name: Check compiled Wi-Fi configuration and control interface
+        run: python3 os/scripts/check-wifi-build.py keybow-build-output
+      - name: Check application and hardware modules in rootfs
+        run: ./os/scripts/check-rootfs.sh keybow-build-output/images/rootfs.cpio.gz
+      - name: Collect license notices and corresponding source
+        run: |
+          ./os/scripts/build.sh legal-info
+          git archive --format=tar --output=keybow-build-output/legal-info/keybow-application-source.tar HEAD
+          tar --exclude=.git -czf keybow-build-output/legal-info/keybow-buildroot-source.tar.gz -C keybow-buildroot .
+      - name: Assemble and verify FAT32 boot ZIP
+        run: |
+          python3 os/scripts/package.py \
+            --images keybow-build-output/images \
+            --legal-info keybow-build-output/legal-info \
+            --output keybow-release \
+            --revision "$(git rev-parse HEAD)" \
+            --epoch "$(git show -s --format=%ct HEAD)"
+          python3 os/scripts/package.py --verify keybow-release/keybow-ai-os.zip
+      - name: Upload experimental FAT32 boot ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: keybow-ai-os-experimental-fat32
+          path: keybow-release/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload license and source collection
+        uses: actions/upload-artifact@v4
+        with:
+          name: keybow-os-legal-info
+          path: keybow-build-output/legal-info/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload experimental build output
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experimental-keybow-buildroot-output-not-an-sd-release
+          path: keybow-build-output/images/
+          if-no-files-found: error
+          retention-days: 7
