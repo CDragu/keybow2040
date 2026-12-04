@@ -31,6 +31,8 @@ jobs:
           python3 -m unittest discover -s keybow_net/tests -v
       - name: Build experimental ARMv6 system
         run: ./os/scripts/build.sh
+      - name: Check built kernel GPIO compatibility
+        run: python3 os/scripts/check-kernel-gpio.py keybow-build-output/build/linux-custom
       - name: Check application and hardware modules in rootfs
         run: ./os/scripts/check-rootfs.sh keybow-build-output/images/rootfs.cpio.gz
       - name: Collect license notices and corresponding source

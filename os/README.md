@@ -39,6 +39,9 @@ The files under `boot/` supply the packaged configuration and setup guide.
 Wi-Fi and pairing credentials must never be committed. `rdinit=/init` uses
 Buildroot's initramfs wrapper to mount devtmpfs before BusyBox init; the service
 explicitly loads the modular Wi-Fi and SPI drivers before starting Python.
+The kernel retains the BCM2835 chip's zero-based GPIO range for the original
+RPi.GPIO event adapter; CI verifies that compatibility after compilation.
+See [HARDWARE.md](HARDWARE.md) for the reason and physical validation status.
 
 ## GitHub build
 
@@ -150,3 +153,26 @@ configuration is checked again every ten seconds, although a read-only card
 normally needs editing on a PC and rebooting. SPI failures are logged and
 retried without blocking network startup; broken LED hardware cannot display
 its own error. Hardware, timing and recovery still need physical Pi testing.
+
+## SD-card failure report
+
+On a failure, `KEYBOW-LOG.json` is written at the FAT32 root so the card can be
+inspected on Windows. Allow at least 60 seconds after an error before powering
+off and reinserting the card. The report contains build revision, kernel,
+boot ID, uptime, recent startup/network stages, child exit codes and classified
+exceptions with stack locations. The wrapper also catches import failures
+before the bridge main loop starts. It never saves raw stderr/exception text,
+source lines, locals, credentials, SSIDs or network addresses.
+
+At most 32 events and 64 KiB are retained. The first failure is exported
+promptly; subsequent changed snapshots are throttled to once per minute.
+The supervisor briefly remounts the boot partition writable, writes and
+fsyncs a temporary report, replaces the old report and restores read-only
+mounting in a finally block. Failed restoration is retried before further
+exports. Read-only cards or logging errors do not stop child supervision.
+No power-loss guarantee applies during these writes.
+
+A healthy boot preserves the last report. Create `disable-sd-logging` on the
+card to disable persistent writes. Errors before userspace or before the boot
+partition can be mounted cannot be recorded there. The OS still uses RAM for
+normal service state and never writes credentials back to the card.

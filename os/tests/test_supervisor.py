@@ -50,9 +50,11 @@ class SupervisorTests(unittest.TestCase):
         self.boot.mkdir()
         self.runtime.mkdir()
         self.started = []
+        self.start_options = []
 
         def spawn(argv, **kwargs):
-            if 'pi.bridge' in argv:
+            self.start_options.append(kwargs)
+            if 'bridge_runner' in argv:
                 self.assertEqual(self.display.events[-1], 'release')
             p = Process(argv)
             self.started.append(p)
@@ -91,7 +93,7 @@ class SupervisorTests(unittest.TestCase):
         self.write_pair()
         self.supervisor.tick(0)
         self.assertEqual(len(self.started), 1)
-        self.assertIn('pi.bridge', self.started[0].argv)
+        self.assertIn('bridge_runner', self.started[0].argv)
         self.write_wifi()
         self.supervisor.tick(9)
         self.assertEqual(len(self.started), 1)
@@ -104,7 +106,7 @@ class SupervisorTests(unittest.TestCase):
         self.supervisor.tick(0)
         self.assertEqual(len(self.started), 2)
         self.assertFalse((self.runtime / 'pi.json').exists())
-        self.assertFalse(any('pi.bridge' in p.argv for p in self.started))
+        self.assertFalse(any('bridge_runner' in p.argv for p in self.started))
 
     def test_child_crash_waits_before_restart(self):
         self.write_pair()
@@ -131,6 +133,15 @@ class SupervisorTests(unittest.TestCase):
         self.supervisor.tick(1)
         self.assertEqual(self.display.events, ['release', 'release'])
         self.assertIn('--startup-diagnostics', self.started[0].argv)
+
+    def test_bridge_errors_reach_console_and_exit_status_is_reported(self):
+        self.write_pair()
+        self.supervisor.tick(0)
+        self.assertIsNone(self.start_options[0]['stderr'])
+        self.started[0].code = 1
+        with self.assertLogs(supervisor.LOG, level='WARNING') as captured:
+            self.supervisor.tick(1)
+        self.assertTrue(any('bridge stopped with exit code 1' in line for line in captured.output))
 
 
 if __name__ == '__main__':

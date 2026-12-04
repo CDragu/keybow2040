@@ -208,30 +208,42 @@ class NetworkStatus:
 
 
 class BridgeStatus:
-    def __init__(self, network=None):
+    def __init__(self, network=None, report=None):
         self.network = network if network is not None else NetworkStatus()
         self.online_since = None
         self.started = None
+        self.report = report
+        self.last_reported = None
+
+    def report_stage(self, stage):
+        if self.report is not None and stage != self.last_reported:
+            self.report(stage, error_code=ERRORS.get(stage))
+            self.last_reported = stage
+
+    def show(self, stage, now):
+        self.report_stage(stage)
+        return frame(stage, now)
 
     def frame(self, now, ready, error=None):
         # Initial authenticated state must have been received before giving up LEDs.
         if ready:
             self.online_since = None
+            self.report_stage('connected')
             return None
         if self.started is None:
             self.started = now
         if now - self.started < 0.4:
-            return frame('hardware', now)
+            return self.show('hardware', now)
         stage = self.network.stage(now)
         if stage != 'online':
             self.online_since = None
-            return frame(stage, now)
+            return self.show(stage, now)
         if self.online_since is None:
             self.online_since = now
         age = now - self.online_since
         if age < 1:
-            return frame('online', age)
-        return frame('desktop_auth' if error == 'auth' else
+            return self.show('online', age)
+        return self.show('desktop_auth' if error == 'auth' else
                      'desktop' if age >= 15 else 'desktop_connecting', now)
 
     def close(self):

@@ -34,3 +34,27 @@ colour bytes in blue, green, red order. The Python library provides the LED
 framing and logical-to-chain mapping. The OS must package that library and
 its GPIO/SPI dependencies before the existing adapter can run on the Pi.
 These details have been checked against source code, not physical hardware.
+
+## Kernel GPIO compatibility
+
+The pinned kernel dynamically numbers the BCM2835 GPIO chip. The packaged
+RPi.GPIO 0.7.1 event code exports BCM pin numbers directly through GPIO sysfs,
+which requires the legacy zero-based range. This is a known incompatibility
+with the newer kernel ([upstream report](https://github.com/raspberrypi/linux/issues/6037)).
+It is a likely cause of the observed code-10 bridge startup failure; the
+actual device traceback has not been captured.
+
+The dedicated Pi Zero W/WH build applies the patch under `os/patches/linux/`
+to retain base 0 for the BCM2835 chip. It leaves the BCM2711 chip unchanged.
+CI checks the patched kernel source and enabled GPIO sysfs interface after
+compilation, in addition to the rootfs hardware module checks. This preserves
+the original callback/debounce path and approval-edge timing. It is a
+compatibility measure for this fixed hardware/library combination; a future
+character-device GPIO adapter should remove that dependency.
+
+Bridge stderr now reaches the development console, and a launcher captures
+structured exceptions even before bridge imports complete. The supervisor
+exports a bounded `KEYBOW-LOG.json` failure snapshot on the SD card, including
+exit codes and stack locations while omitting raw messages and configuration.
+The boot partition is briefly writable for that snapshot and otherwise
+read-only. A successful build does not confirm the physical startup fix.

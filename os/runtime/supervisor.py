@@ -13,6 +13,7 @@ import time
 
 import configure
 import startup_leds
+import diagnostics
 
 LOG = logging.getLogger('keybow.startup')
 BOOT = Path('/boot')
@@ -21,8 +22,11 @@ RETRY_SECONDS = 10
 
 
 class Child:
-    def __init__(self, name, argv, spawn=subprocess.Popen):
+    def __init__(self, name, argv, spawn=subprocess.Popen, stderr=subprocess.DEVNULL,
+                 on_failure=None):
         self.name, self.argv, self.spawn = name, argv, spawn
+        self.stderr = stderr
+        self.on_failure = on_failure
         self.process = None
         self.retry_at = 0
 
@@ -30,7 +34,9 @@ class Child:
         if self.process is not None and self.process.poll() is None:
             return True
         if self.process is not None:
-            LOG.warning('%s stopped; retrying', self.name)
+            LOG.warning('%s stopped with exit code %s; retrying', self.name, self.process.poll())
+            if self.on_failure:
+                self.on_failure(self.name, exit_code=self.process.poll())
             self.process = None
             self.retry_at = now + RETRY_SECONDS
         if now < self.retry_at:
@@ -39,10 +45,12 @@ class Child:
             self.process = self.spawn(self.argv, cwd='/opt/keybow',
                                       stdin=subprocess.DEVNULL,
                                       stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.DEVNULL)
+                                      stderr=self.stderr)
             return True
-        except OSError:
+        except OSError as exc:
             LOG.warning('%s could not start; retrying', self.name)
+            if self.on_failure:
+                self.on_failure(self.name, errno=exc.errno)
             self.retry_at = now + RETRY_SECONDS
             return False
 
@@ -82,16 +90,18 @@ def mount_boot():
 
 class Supervisor:
     def __init__(self, boot=BOOT, runtime=RUNTIME, spawn=subprocess.Popen,
-                 display=None):
+                 display=None, failure_log=None):
         self.boot, self.runtime = boot, runtime
         self.display = display if display is not None else startup_leds.Display()
+        self.failure_log = failure_log
+        on_failure = failure_log.child_failed if failure_log is not None else None
         self.wifi = Child('wifi', ['/usr/sbin/wpa_supplicant', '-i', 'wlan0',
-                                   '-c', str(runtime / 'wpa.conf')], spawn)
+                                   '-c', str(runtime / 'wpa.conf')], spawn, on_failure=on_failure)
         self.dhcp = Child('dhcp', ['/sbin/udhcpc', '-f', '-i', 'wlan0',
-                                   '-s', '/usr/share/udhcpc/default.script'], spawn)
-        self.bridge = Child('bridge', ['/usr/bin/python3', '-m', 'pi.bridge',
+                                   '-s', '/usr/share/udhcpc/default.script'], spawn, on_failure=on_failure)
+        self.bridge = Child('bridge', ['/usr/bin/python3', '-m', 'bridge_runner',
                                        '--config', str(runtime / 'pi.json'),
-                                       '--startup-diagnostics'], spawn)
+                                       '--startup-diagnostics'], spawn, stderr=None, on_failure=on_failure)
         self.next_config_check = 0
         self.wifi_ready = self.pair_ready = False
 
@@ -123,6 +133,14 @@ class Supervisor:
             stage = ('wifi_config' if not self.wifi_ready else
                      'pair_config' if not self.pair_ready else 'bridge')
             self.display.show(stage, now)
+            if self.failure_log:
+                self.failure_log.record(stage, error_code=startup_leds.ERRORS[stage])
+        if self.failure_log:
+            if not self.wifi_ready:
+                self.failure_log.record('wifi_config', error_code=2)
+            if not self.pair_ready:
+                self.failure_log.record('pair_config', error_code=3)
+            self.failure_log.tick(now)
 
     def stop(self):
         for child in (self.bridge, self.dhcp, self.wifi):
@@ -135,7 +153,7 @@ def main():
     os.umask(0o077)
     RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(RUNTIME, 0o700)
-    for path in ('wpa.conf', 'pi.json'):
+    for path in ('wpa.conf', 'pi.json', 'bridge-report.json', 'bridge-report.json.tmp'):
         (RUNTIME / path).unlink(missing_ok=True)
     stopping = False
 
@@ -172,7 +190,9 @@ def main():
         display.release()
     if stopping:
         return
-    supervisor = Supervisor()
+    failure_log = diagnostics.FailureLog(BOOT, RUNTIME)
+    failure_log.record('starting')
+    supervisor = Supervisor(failure_log=failure_log)
     try:
         while not stopping:
             supervisor.tick(time.monotonic())

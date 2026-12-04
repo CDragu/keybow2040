@@ -285,7 +285,8 @@ def main(argv=None):
     startup_status = None
     if args.startup_diagnostics:
         from startup_leds import BridgeStatus
-        startup_status = BridgeStatus()
+        from diagnostics import bridge_event
+        startup_status = BridgeStatus(report=bridge_event)
     client = PiClient(host, port, secret)
     bridge = PiBridge(hw, client, startup_status=startup_status)
     stop = threading.Event()
