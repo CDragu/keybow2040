@@ -42,6 +42,11 @@ explicitly loads the modular Wi-Fi and SPI drivers before starting Python.
 The kernel retains the BCM2835 chip's zero-based GPIO range for the original
 RPi.GPIO event adapter; CI verifies that compatibility after compilation.
 See [HARDWARE.md](HARDWARE.md) for the reason and physical validation status.
+WPA is built with nl80211 and its Unix control interface: the importer emits
+`ctrl_interface=...` and the diagnostic probe uses that socket. Without this
+feature the WPA parser rejects the generated setting and exits during startup.
+CI checks the resolved Buildroot options, compiled WPA configuration and
+installed binary parser before packaging.
 
 ## GitHub build
 

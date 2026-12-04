@@ -33,6 +33,8 @@ jobs:
         run: ./os/scripts/build.sh
       - name: Check built kernel GPIO compatibility
         run: python3 os/scripts/check-kernel-gpio.py keybow-build-output/build/linux-custom
+      - name: Check compiled Wi-Fi configuration and control interface
+        run: python3 os/scripts/check-wifi-build.py keybow-build-output
       - name: Check application and hardware modules in rootfs
         run: ./os/scripts/check-rootfs.sh keybow-build-output/images/rootfs.cpio.gz
       - name: Collect license notices and corresponding source
