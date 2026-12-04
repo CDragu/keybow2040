@@ -121,9 +121,12 @@ to app effects. Only the current LED owner writes SPI: the supervisor closes
 its SPI handle before starting/restarting the bridge, and resumes diagnostics
 only after that process exits.
 
-Failures repeat red flashes with a dark pause between groups:
+Error N steadily lights the first N keys red; the remaining keys stay off.
+Keys fill from bottom-left, left to right across each row, then upwards
+(logical keys 0–11). Count lit keys instead of flashes. For example, eight
+red keys mean code 8. The display updates when the error changes or clears.
 
-| Flashes | Meaning |
+| Red keys | Meaning |
 | --- | --- |
 | 1 | Read-only boot partition could not be mounted |
 | 2 | Wi-Fi configuration missing or invalid |
@@ -141,7 +144,7 @@ authentication failure. Code 5 requires an explicit WPA failure event. A peer
 that closes the socket without a protocol error may appear as code 8 rather
 than 9. Diagnostics never print credentials, SSIDs or addresses. Network
 status is sampled once per second from the local WPA control socket and IPv4
-interface state, with bounded socket waits. Flashing does not pause retries;
+interface state, with bounded socket waits. The steady display does not pause retries;
 boot mounts and failed child processes retry every ten seconds. Missing
 configuration is checked again every ten seconds, although a read-only card
 normally needs editing on a PC and rebooting. SPI failures are logged and

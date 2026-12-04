@@ -20,12 +20,10 @@ ERRORS = {'boot': 1, 'wifi_config': 2, 'pair_config': 3, 'driver': 4,
 
 
 def frame(stage, now):
-    """Bounded RGB frames; failures repeat a flash count with a dark pause."""
+    """Bounded RGB frames; error N steadily lights logical keys 0 through N-1."""
     if stage in ERRORS:
         count = ERRORS[stage]
-        position = now % (count * 0.4 + 1.6)
-        on = position < count * 0.4 and position % 0.4 < 0.2
-        return (RED if on else OFF,) * 12
+        return (RED,) * count + (OFF,) * (12 - count)
     if stage == 'starting':
         return (AMBER,) * 2 + (OFF,) * 10
     if stage == 'hardware':

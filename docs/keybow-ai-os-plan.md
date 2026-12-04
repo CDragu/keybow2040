@@ -147,9 +147,9 @@ Only one component should own GPIO and LEDs at a time. Initialize the hardware a
 | 4. Wi-Fi connected | All 12 keys briefly green | Associated and acquired a valid local IP address |
 | 5. Desktop connecting | Dim amber breathing | Network ready, Windows listener not yet authenticated |
 | 6. Desktop connected | All 12 keys cyan briefly, then existing app effects | Authenticated protocol handshake and initial state sync complete |
-| Failure | Red flashes, coded by stage, then bounded retry | Configuration, driver, authentication or DHCP failure |
+| Failure | N steady red keys for error code N; bounded retry continues | Configuration, driver, authentication or DHCP failure |
 
-Distinguish missing or invalid configuration, Wi-Fi authentication failure, association timeout, DHCP timeout, desktop unreachable and desktop authentication rejected. Assign documented distinct flash counts or patterns and show them in the release README. Do not use the same success pattern for merely associating with the access point and obtaining an IP address. Do not claim desktop readiness until authentication and state sync succeed. Existing offline amber breathing and reconnect green sweep may be retained after startup.
+Distinguish missing or invalid configuration, Wi-Fi authentication failure, association timeout, DHCP timeout, desktop unreachable and desktop authentication rejected. Use the documented number of steadily lit red keys for each error, filling logical keys 0 upwards; unused keys stay off. Do not use the same success pattern for merely associating with the access point and obtaining an IP address. Do not claim desktop readiness until authentication and state sync succeed. Existing offline amber breathing and reconnect green sweep may be retained after startup.
 
 Network/boot diagnostic state must not be confused with a red Codex approval card. Disable physical approvals until the existing authenticated, foreground-only arming conditions are met. Use moderate brightness, bounded timeouts and avoid blocking key handling for LED animation.
 
@@ -226,7 +226,7 @@ Use GitHub Actions on Linux to build the ARMv6 image, run existing application t
 
 **Current handoff:** Verify the FAT32 packaging build, then test a spare card on
 the original Pi Zero W/WH. Record first LED, Wi-Fi/IP and desktop connection
-timing and exercise all 12 keys, reconnects and error flash codes. Do not claim
+timing and exercise all 12 keys, reconnects and steady red-key error codes. Do not claim
 successful physical boot until verified on the device. Preserve the existing
 implementation while the custom OS is being validated.
 

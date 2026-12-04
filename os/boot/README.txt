@@ -33,7 +33,10 @@ Amber breathing: waiting for the Windows connection and initial state.
 Existing app effects: authenticated desktop state received.
 Fast connections may go directly to the app effects.
 
-Red flashes repeat in groups separated by a dark pause:
+Error N lights N keys steadily red; all remaining keys stay off.
+Count red keys, not flashes. Keys fill from bottom-left, left to right across
+each row, then upwards (logical keys 0-11). Eight red keys means code 8.
+The display changes automatically when the error changes or clears.
  1 = boot partition unavailable       6 = Wi-Fi association timeout
  2 = Wi-Fi settings missing/invalid   7 = DHCP/IP address timeout
  3 = pairing settings missing/bad     8 = desktop unavailable/state pending

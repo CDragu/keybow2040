@@ -21,12 +21,22 @@ class DiagnosticTests(unittest.TestCase):
             self.assertEqual([i for i, c in enumerate(pixels) if c != leds.OFF], [index])
         self.assertIsNone(leds.self_test_frame(2.2))
 
-    def test_failure_codes_have_exact_flash_counts_and_a_dark_pause(self):
+    def test_failure_codes_light_exactly_the_code_count_without_flashing(self):
         for stage, count in leds.ERRORS.items():
-            for flash in range(count):
-                self.assertEqual(leds.frame(stage, flash * 0.4 + 0.1), (leds.RED,) * 12)
-                self.assertEqual(leds.frame(stage, flash * 0.4 + 0.3), (leds.OFF,) * 12)
-            self.assertEqual(leds.frame(stage, count * 0.4 + 0.5), (leds.OFF,) * 12)
+            expected = (leds.RED,) * count + (leds.OFF,) * (12 - count)
+            for now in (0, 0.1, 0.3, 1.6, 4.1, 30, 1234.5):
+                with self.subTest(stage=stage, now=now):
+                    self.assertEqual(leds.frame(stage, now), expected)
+
+    def test_changing_error_clears_surplus_keys_and_recovery_replaces_red(self):
+        hardware = MockHardware()
+        for stage, now in (('bridge', 0), ('wifi_config', 1), ('online', 2)):
+            for index, color in enumerate(leds.frame(stage, now)):
+                hardware.set_led(index, color)
+            hardware.show()
+        self.assertEqual(hardware.frames[0], (leds.RED,) * 10 + (leds.OFF,) * 2)
+        self.assertEqual(hardware.frames[1], (leds.RED,) * 2 + (leds.OFF,) * 10)
+        self.assertEqual(hardware.frames[2], (leds.GREEN,) * 12)
 
     def test_spi_wire_order_matches_original_hardware(self):
         calls = []
