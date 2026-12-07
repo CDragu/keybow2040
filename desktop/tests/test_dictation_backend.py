@@ -21,6 +21,8 @@ class SpeechBackendTests(unittest.TestCase):
             for event in backend.poll():
                 if event[1] == kind:
                     return event
+                if event[1] == 'error':
+                    self.fail('Unexpected speech error while waiting for '+kind+': '+event[2])
             time.sleep(.01)
         self.fail('Missing bounded speech event: '+kind)
     def joined(self,backend):
@@ -57,9 +59,10 @@ class SpeechBackendTests(unittest.TestCase):
                 self.assertFalse(any(kind == 'transcript' for _,kind,_ in b.poll()))
 
     def test_unsolicited_or_invalid_or_oversized_transcripts_fail_closed(self):
-        for data in ('not base64!', base64.b64encode(b'x'*(MAX_TEXT+1)).decode(), 'A'*34000):
-            with self.subTest(length=len(data)):
-                b = self.backend("print('TEXT '+"+repr(data)+",flush=True)")
+        # Generate long responses in the child, not in Windows' bounded argv.
+        for expression in ("'not base64!'", "__import__('base64').b64encode(b'x'*6001).decode()", "'A'*34000"):
+            with self.subTest(expression=expression):
+                b = self.backend("print('TEXT '+("+expression+"),flush=True)")
                 b.start(1)
                 self.wait(b,'recording')
                 b.stop()
