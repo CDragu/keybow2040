@@ -24,6 +24,13 @@ for line in sys.stdin:
         emit({"id": ident, "result": {"userAgent": "test-only"}})
     elif method == "thread/start":
         emit({"id": ident, "result": {"thread": {"id": "mock-thread"}}})
+    elif method == "thread/resume":
+        params = msg.get('params', {})
+        if params.get('threadId') != 'mock-thread':
+            emit({'id': ident, 'error': {'code': -32000, 'message': 'Thread not found'}})
+        else:
+            emit({'id': ident, 'result': {'thread': {'id': 'mock-thread', 'status': {'type': 'idle'}},
+                                         'cwd': params.get('cwd')}})
     elif method == "turn/start":
         emit({"method": "turn/started", "params": {
             "threadId": "mock-thread", "turn": {"id": "mock-turn"}}})

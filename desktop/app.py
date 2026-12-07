@@ -364,8 +364,14 @@ class MainWindow(QMainWindow):
         right.addStretch(1)
         self.mode_picker.currentIndexChanged.connect(self.on_mode_changed)
         self.prompt_edit.textChanged.connect(self.render)
+        self.prompt_edit.textChanged.connect(lambda: self.controller.save_draft(self.prompt_edit.toPlainText()))
 
     def on_mode_changed(self):
+        if self.controller.chat_id:
+            self.mode_picker.blockSignals(True)
+            self.mode_picker.setCurrentIndex(self.mode_picker.findData(self.mode))
+            self.mode_picker.blockSignals(False)
+            return
         if self.session.phase != Phase.IDLE:
             return
         next_mode = self.mode_picker.currentData()
@@ -471,11 +477,17 @@ class MainWindow(QMainWindow):
     def choose_project(self):
         directory = QFileDialog.getExistingDirectory(
             self, "Select project folder", self.session.project)
+        if self.controller.chat_id:
+            self.controller._workspace_failure("Create a new chat to use a different project.")
+            return
         if directory and self.session.set_project(directory):
             self.settings.project = directory
             self._save_settings()
 
     def send_prompt(self):
+        if self.controller.chat_id:
+            self.controller.submit_chat(self.prompt_edit.toPlainText(), self.sandbox_picker.currentData())
+            return
         if self.mode == "real":
             self.real_backend.start(self.prompt_edit.toPlainText(),
                                     self.sandbox_picker.currentData())
@@ -618,7 +630,7 @@ class MainWindow(QMainWindow):
             else "SIMULATOR — NO COMMANDS RUN")
         self.send_button.setText(
             "▶  Send to Codex" if self.mode == "real" else "▶  Simulate turn")
-        self.mode_picker.setEnabled(phase == Phase.IDLE)
+        self.mode_picker.setEnabled(phase == Phase.IDLE and not self.controller.chat_id)
         if hasattr(self, "_cli_action"):
             self._cli_action.setEnabled(phase == Phase.IDLE)
         self.scenario_picker.setEnabled(self.mode == "simulator" and phase == Phase.IDLE)
@@ -642,7 +654,7 @@ class MainWindow(QMainWindow):
             sb = self.reply_view.verticalScrollBar()
             sb.setValue(sb.maximum())
         self.status_detail.setText(detail)
-        self.pick_project.setEnabled(phase == Phase.IDLE)
+        self.pick_project.setEnabled(phase == Phase.IDLE and not self.controller.chat_id)
         self.prompt_edit.setEnabled(phase == Phase.IDLE)
         self.send_button.setEnabled(phase == Phase.IDLE and
                                     bool(self.prompt_edit.toPlainText().strip()))

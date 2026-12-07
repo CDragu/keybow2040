@@ -25,6 +25,12 @@ QLabel#badge {
     color: #65400c; background: #fff1cc; border: 1px solid #ddbc77;
     border-radius: 16px; padding: 12px 16px;
 }
+QComboBox, QLineEdit, QListWidget {
+    color: #193f4b; background: #f7fcfd; border: 1px solid #c5dee3;
+    border-radius: 12px; padding: 6px; selection-background-color: #b9e5e1;
+}
+QListWidget::item { padding: 7px 3px; }
+QListWidget::item:selected { background: #d7eee8; color: #153d49; border-radius: 8px; }
 QPlainTextEdit {
     color: #193f4b; placeholder-text-color: #53717a;
     background: #f7fcfd; border: 1px solid #c5dee3;
@@ -39,6 +45,8 @@ QPushButton {
     border: 1px solid #9fc6cf; border-radius: 19px;
     padding: 11px 20px; font-weight: 600;
 }
+QPushButton:disabled { color: #61777e; background: #edf4f4; border-color: #d4e0e3; }
+QPushButton:checked { color: #164b45; background: #c5e8dc; border: 2px solid #57978b; padding: 10px 19px; }
 QPushButton:hover { background: #effcf6; border-color: #619d96; }
 QPushButton:pressed { background: #cce9e5; }
 QPushButton:focus { border: 2px solid #277888; padding: 10px 19px; }

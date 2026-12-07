@@ -5,6 +5,7 @@ Hiding or switching views never constructs another backend, worker or Pi link.
 """
 from pathlib import Path
 import time
+import sqlite3
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from desktop.codex_backend import CodexBackend
 from desktop.core import Phase, SessionController
+from desktop.history import HistoryStore
+from desktop.workspace_sessions import WorkspaceSessions
 from desktop.pi_server import KeybowServer
 from desktop.settings import DesktopSettings
 from desktop.simulator import SimulatedCodex
@@ -19,10 +22,10 @@ from desktop.spotify import SpotifyController
 from keybow_net.effects import LightEngine
 
 
-class ApplicationController(QObject):
+class ApplicationController(QObject, WorkspaceSessions):
     changed = Signal()
 
-    def __init__(self, *, audit=None, settings_file=None, spotify=None):
+    def __init__(self, *, audit=None, settings_file=None, spotify=None, history_file=None):
         super().__init__()
         self.settings_file = settings_file
         self.settings_error = ""
@@ -52,7 +55,22 @@ class ApplicationController(QObject):
         self.tray_menu = None
         self._mapping_since = 0
         self._blocked_keys = set()
-        self.session.subscribe(self.changed.emit)
+        self.history_error = ''
+        self.workspace_error = ''
+        try:
+            self.history = HistoryStore(history_file or (Path(settings_file).parent / 'workspace.sqlite3'
+                                                        if settings_file else ':memory:'))
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            self.history_error = f"History could not be opened: {exc}. Preserve the file for recovery."
+            self.history = HistoryStore()
+        self.chat_id = None
+        saved_slot = self.history.preference('selected_slot', '1')
+        self.selected_slot = int(saved_slot) if saved_slot in ('1','2','3','4') else 1
+        self._active_turn = None
+        self._saved_thread_id = None
+        self._history_dirty = False
+        self.history_revision = 0
+        self.session.subscribe(self._session_changed)
         self.timers = []
 
     def attach_debug(self, window):
@@ -70,7 +88,15 @@ class ApplicationController(QObject):
             timer.timeout.connect(callback)
             timer.start()
             self.timers.append(timer)
+        timer = QTimer(self)
+        timer.setInterval(200)
+        timer.timeout.connect(self.flush_history)
+        timer.start()
+        self.timers.append(timer)
         self._make_tray()
+        selected = self.history.preference('selected_chat')
+        if selected:
+            self.select_chat(selected)
 
     def _poll_link(self):
         self.debug._poll_link()
@@ -125,6 +151,10 @@ class ApplicationController(QObject):
             return False
         if self.workspace:
             self.workspace.hide()
+        if self.chat_id:
+            self.debug.prompt_edit.blockSignals(True)
+            self.debug.prompt_edit.setPlainText(self.current_chat['draft'])
+            self.debug.prompt_edit.blockSignals(False)
         self._show(self.debug)
         return True
 
@@ -165,6 +195,7 @@ class ApplicationController(QObject):
         if self.closed:
             return
         self.closed = True
+        self.flush_history()
         for timer in self.timers:
             timer.stop()
         self.debug._forget_presentation()
@@ -173,6 +204,7 @@ class ApplicationController(QObject):
         self.real_backend.close()
         if self.debug._window_session:
             self.debug._window_session.close()
+        self.history.close()
         if self.tray:
             self.tray.hide()
         for window in (self.debug, self.workspace):

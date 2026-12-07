@@ -46,6 +46,23 @@ class TransportIntegrationTests(unittest.TestCase):
 
 
 class BackendSubprocessIntegrationTests(unittest.TestCase):
+    def test_persisted_thread_resumes_through_real_stdio_transport(self):
+        session = SessionController(str(Path.cwd()))
+        backend = CodexBackend(session, command=[sys.executable, '-u', '-m', 'desktop.tests.fake_app_server'])
+        backend.restore_thread('mock-thread')
+        try:
+            self.assertTrue(backend.start('Continue persisted conversation'))
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline and session.phase != Phase.APPROVAL:
+                backend.poll()
+                time.sleep(0.01)
+            self.assertEqual(session.phase, Phase.APPROVAL)
+            self.assertEqual(backend.thread_id, 'mock-thread')
+            self.assertIn('fake subprocess', session.output)
+            backend.cancel()
+        finally:
+            backend.close()
+
     def test_full_real_backend_with_local_fake_server(self):
         session = SessionController(str(Path.cwd()))
         backend = CodexBackend(

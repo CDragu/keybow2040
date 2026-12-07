@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1 and W1.5 implemented; W2 next. Physical acceptance remains pending.**
+Status: **W1, W1.5 and W2 implemented; W3 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -319,13 +319,52 @@ streaming, approval and routing regressions verify behavior. Capture idle and
 approval states at normal and compact window sizes, and use the Windows installer
 smoke workflow before merging. Physical acceptance remains pending.
 
+### W2 implementation record (2026-12-07)
+
+- `desktop/history.py` adds versioned, transactional SQLite projects, durable chat
+  IDs, user/assistant messages, turns, drafts, pins/archive, four slot assignments
+  and selection preferences. Paths are canonicalised (including symlinks and
+  Windows case aliases). Audit and pairing files stay separate. Future schema
+  versions are refused without replacing data; history errors are visible.
+- `desktop/workspace_sessions.py` binds saved chats to the shared session with a
+  captured run/chat/turn target. W2 deliberately permits one active turn. Busy
+  turns/reviews block chat changes and slot reassignment. W3 will replace this
+  constraint with a four-session manager. Inactive saved chats require explicit
+  slot assignment to execute; there is no automatic slot reshuffle.
+- The Aero sidebar supports projects, New Chat in software, literal search,
+  pins, archive/restore, Markdown export and explicit local deletion. Sidebar
+  filters never change the execution target. Drafts are editable in Workspace;
+  Debug sends through the same binding and identifies its selected chat. New
+  sessions, startup and chat selection default to read-only. A chat's backend
+  and project cannot be changed through Debug's legacy controls.
+- `codex_backend.py` resumes the stored thread via `thread/resume`, checking exact
+  identity, canonical cwd and idle status before a follow-up. Unsupported,
+  mismatched, active or malformed resumes retain a read-only transcript and an
+  explicit New Chat path; there is no fallback to `thread/start`. See the desktop
+  README for installed-schema verification (`codex-cli 0.172.0-alpha.2`). No
+  authenticated model task or physical-device acceptance is claimed.
+- Streaming snapshots are batched at 200 ms, with immediate durable thread-ID
+  and terminal snapshots. On restart old running/approval states become
+  interrupted; approval requests themselves are never stored or replayed.
+  No work automatically restarts. Local history includes prompts/responses;
+  users should treat it and Markdown exports as private project data.
+- Tests cover transactional rollback, future-schema preservation, canonical
+  projects, restart/drafts/selection/all four assignments, search/archive/delete,
+  retained cancellation state, simulator isolation, busy-target guards, fifth
+  saved chat behavior, write failures, actual stdio resume, unsupported methods,
+  mismatched threads/projects, active/malformed responses and cancel-before-resume.
+  Windows CI runs both domain and UI persistence/resume regressions; the existing
+  installer workflow validates package startup with all new modules.
+- W4 physical mappings, W3 concurrent work and W6/W7 Quick Command/dictation are
+  still pending. No Pi OS, firmware, pairing, transport or image changes.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
 - [x] Workspace opens independently of Debug; one tray icon and Pi listener (W1; automated coverage).
 - [ ] Four concurrent turns in separate safe workspaces; fifth blocked.
-- [ ] Chats and drafts persist across restart; genuine thread continuation works.
-- [ ] Four slot assignments persist; no hidden automatic reassignment.
+- [x] Chats and drafts persist across restart; genuine thread continuation works (W2 automated protocol coverage; live account acceptance pending).
+- [x] Four slot assignments persist; no hidden automatic reassignment (W2).
 - [ ] Quick Command targets correct chat, preserves drafts, restores focus.
 - [ ] Ask/Speak/Music occupy bottom row; two primary spares inert.
 - [ ] Music down/up, duplicate events, chords, disconnect, lost release, lock,
@@ -367,8 +406,8 @@ and live device testing require owner verification.
 ## 10. Handoff prompt for the next chat
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
-in CDragu/keybow2040 main. Inspect current implementation and tests. Implement V2
-stage by stage, starting W1, preserving Debug Mode and the working Pi image.
+in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
+stage by stage, starting W3 after W1/W1.5/W2, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.
