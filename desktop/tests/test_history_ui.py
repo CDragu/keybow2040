@@ -92,6 +92,7 @@ class DurableWorkspaceTests(unittest.TestCase):
 
     def test_unassigned_chat_cannot_execute_and_running_target_cannot_change(self):
         first = self.create(title='First')
+        self.assertFalse(self.window.send_button.isEnabled())
         self.assertFalse(self.service.submit_chat('Needs assignment'))
         self.assertTrue(self.service.assign_slot(1))
         second = self.create(title='Second')
@@ -150,6 +151,8 @@ class DurableWorkspaceTests(unittest.TestCase):
         self.assertIn('read-only', self.service.current_chat['readonly_reason'])
         self.assertIn('resume failed', self.service.workspace.workspace_notice.text())
         self.assertTrue(self.service.workspace.prompt.isReadOnly())
+        self.assertFalse(self.window.prompt_edit.isEnabled())
+        self.assertFalse(self.window.send_button.isEnabled())
         self.assertFalse(self.service.submit_chat('Do not create replacement thread'))
         self.assertFalse(any(method == 'thread/start' for _, method, _ in wire.sent))
         new = self.create('real', title='Explicit new chat')

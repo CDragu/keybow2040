@@ -19,6 +19,8 @@ class WorkspaceSessions:
 
     def _workspace_failure(self, message):
         self.workspace_error = str(message)
+        if self.debug:
+            self.debug.statusBar().showMessage(self.workspace_error)
         self.changed.emit()
         return False
 

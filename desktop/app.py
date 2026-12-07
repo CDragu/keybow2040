@@ -619,6 +619,10 @@ class MainWindow(QMainWindow):
 
     def render(self):
         phase = self.session.phase
+        saved_chat = self.controller.current_chat
+        chat_editable = (not saved_chat or not (saved_chat['archived'] or
+                         saved_chat['readonly_reason'] or self.controller.history_error))
+        chat_assigned = (not saved_chat or saved_chat['id'] in self.controller.history.slots().values())
         self.project_label.setText(self.session.project)
         self.status_label.setText(phase.value)
         detail = self.session.outcome or (
@@ -655,8 +659,8 @@ class MainWindow(QMainWindow):
             sb.setValue(sb.maximum())
         self.status_detail.setText(detail)
         self.pick_project.setEnabled(phase == Phase.IDLE and not self.controller.chat_id)
-        self.prompt_edit.setEnabled(phase == Phase.IDLE)
-        self.send_button.setEnabled(phase == Phase.IDLE and
+        self.prompt_edit.setEnabled(phase == Phase.IDLE and chat_editable)
+        self.send_button.setEnabled(phase == Phase.IDLE and chat_editable and chat_assigned and
                                     bool(self.prompt_edit.toPlainText().strip()))
         self.cancel_button.setEnabled(phase in (Phase.WORKING, Phase.APPROVAL))
         self.step_button.setEnabled(self.mode == "simulator" and phase == Phase.WORKING)
