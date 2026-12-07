@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1 implemented; W2 next. Physical acceptance remains pending.**
+Status: **W1 and W1.5 implemented; W2 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -131,8 +131,10 @@ who cannot distinguish colour. Never encode an actionable approval solely in LED
 ## 4. PC interfaces
 
 ### Workspace (new)
-Minimal dark neutral design, subtle separators, optional light theme, collapsible
-project/chat sidebar. No raw log panels or giant virtual keypad by default.
+Spring Aero design agreed in W1.5: sky/mint colours, glass-like white panels,
+rounded controls and readable humanist typography. A collapsible project/chat
+sidebar follows with persistent chats. No raw log panels or giant virtual keypad
+by default. Debug retains its original dark appearance.
 
 - Sidebar: projects (local folders), New Chat in software, search, recent/pinned/
   archived conversations; clear four-slot assignments.
@@ -254,6 +256,7 @@ Prioritise safety routing before enabling real hardware on the new mappings.
 | Stage | Deliverable / acceptance |
 | --- | --- |
 | W1 | Parallel workspace shell and shared service lifecycle. Existing debug tests pass; toggle UI without second Pi connection or task interruption. |
+| W1.5 | Spring Aero Workspace styling: sky/mint palette, glass-like panels, rounded controls and readable humanist typography. Preserve Debug styling and all W1 safety behavior. |
 | W2 | Projects, SQLite history, drafts, search and actual Codex thread resume. Restart preserves history/assignments; failed resume is explicit. |
 | W3 | Four-slot session manager. Four independent fake turns run concurrently; selection, output, cancellation and errors isolated; fifth execution rejected; same-tree conflict blocked. |
 | W4 | Fixed input routing and approval safety. Slot gestures, selected review, legacy mapping preserved, no stale/cross-session approvals. Test before enabling hardware. |
@@ -298,6 +301,24 @@ than replacing regression coverage. Keep project dependencies minimal.
   the legacy background Spotify mapping, Windows lock, and tray behavior on the
   owner's Windows desktop. This milestone does not establish W9 acceptance.
 
+### W1.5 visual direction (2026-12-07)
+
+Owner requested an Aero aesthetic with bubbly rounded corners and a readable,
+spring-like feel. Workspace now uses a sky/mint/buttercream background, softly
+layered white panels, glossy rounded buttons, generous spacing and a vector daisy.
+Typography prefers installed Segoe UI Variable Text or Segoe UI on Windows, then
+Noto Sans / DejaVu Sans / the system general font. No downloaded fonts or new
+runtime dependencies. Glass-like gradients are painted in Qt; native window blur
+is not required. Text remains dark, selectable where appropriate, and approval
+notices retain explicit wording and a warm amber treatment. Keyboard focus has a
+visible outline. Debug keeps its original dark styling and full controls.
+
+W1.5 changes presentation only. Workspace remains a read-only view of the actual
+Debug session, with W2 history and W3 parallel chats still next. Existing lifecycle,
+streaming, approval and routing regressions verify behavior. Capture idle and
+approval states at normal and compact window sizes, and use the Windows installer
+smoke workflow before merging. Physical acceptance remains pending.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
@@ -339,7 +360,7 @@ No Pi reflash by default. No forced migration away from V1 Debug.
 No new hardware beyond possible custom keycaps.
 
 Open proposals: exact physical media chords, LED colours/timing, gesture
-thresholds, UI theme details, global shortcut, transcription provider, Codex
+thresholds, theme refinements, global shortcut, transcription provider, Codex
 process topology, and optional future functions of Spare A/B. Keycap fabrication
 and live device testing require owner verification.
 

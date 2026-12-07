@@ -120,6 +120,26 @@ class WorkspaceUiTests(unittest.TestCase):
         self.assertTrue(self.debug.isVisible())
         self.assertEqual(self.debug.session.phase, Phase.APPROVAL)
 
+    def test_compact_workspace_keeps_review_and_debug_action_visible(self):
+        self.debug.send_button.click()
+        self.service.show_workspace()
+        workspace = self.service.workspace
+        workspace.resize(760, 680)
+        self.debug.advance()  # review arrives while the Workspace is open
+        self.app.processEvents()
+        self.assertTrue(workspace.review_notice.isVisible())
+        self.assertTrue(workspace.debug_button.isVisible())
+        root = workspace.centralWidget()
+        for widget in (workspace.review_notice, workspace.debug_button, workspace.response):
+            position = widget.mapTo(root, widget.rect().topLeft())
+            self.assertTrue(root.rect().contains(position))
+            self.assertTrue(root.rect().contains(widget.mapTo(root, widget.rect().bottomRight())))
+        self.assertGreaterEqual(workspace.response.viewport().height(), 60)
+        self.assertTrue(workspace.response.isReadOnly())
+        workspace.debug_button.click()
+        self.assertTrue(self.debug.isVisible())
+        self.assertEqual(self.debug.session.phase, Phase.APPROVAL)
+
     def test_workspace_suppresses_all_physical_actions_then_requires_fresh_edges(self):
         self.debug.send_button.click()
         self.service.show_workspace()
