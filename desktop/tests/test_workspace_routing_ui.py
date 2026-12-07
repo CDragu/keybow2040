@@ -172,8 +172,14 @@ class WorkspaceRoutingTests(unittest.TestCase):
         self.commit()
         self.assertEqual(wire.responses,[])
         for key in (0,1,3,7,8): self.edge(key,False)
+        # Offscreen Windows may defer repaint of a disabled dialog. Exercise an
+        # actual new paint after the modifier has gone and all keys are released;
+        # release alone must never manufacture a rendered review proof.
+        d.repaint()
         QTest.qWait(70)
-        self.edge(8,arm=authority.hardware_arm())
+        arm = authority.hardware_arm()
+        self.assertTrue(arm, f'presented={authority.presented} visible={authority.visible()} router={vars(self.c.workspace_input.router)}')
+        self.edge(8,arm=arm)
         self.commit()
         self.assertEqual(wire.responses,[(55,{'decision':'decline'})])
 
