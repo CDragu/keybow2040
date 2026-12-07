@@ -387,6 +387,7 @@ class MainWindow(QMainWindow):
     def _make_menu(self):
         view = self.menuBar().addMenu("View")
         view.addAction("Open Workspace", self.controller.show_workspace)
+        view.addAction('Quick Command', self.controller.show_quick_command)
         self.statusBar().showMessage("Debug Mode · Legacy physical mapping (0–4 Codex, 5–11 Spotify)")
         settings = self.menuBar().addMenu("Settings")
         self._cli_action = settings.addAction("Choose Codex CLI…", self._choose_codex)
@@ -394,6 +395,7 @@ class MainWindow(QMainWindow):
             settings.addAction("Sign in to Codex…", self._login)
         settings.addAction("Set up Pi pairing…", self._pair_pi)
         settings.addAction("Open data folder", self._open_data_folder)
+        settings.addAction('Quick Command settings…', lambda: self.controller.quick.open_settings())
         help_menu = self.menuBar().addMenu("Help")
         help_menu.addAction("Install and troubleshoot", lambda: QDesktopServices.openUrl(
             QUrl("https://github.com/CDragu/keybow2040/blob/main/desktop/README.md")))
@@ -1006,12 +1008,19 @@ def main():
     controller.managed = True
     app.aboutToQuit.connect(controller.shutdown)
     controller.show_workspace()
+    if not smoke_test:
+        controller.quick.start_shortcut()
     if instance:
         instance.activated.connect(lambda: controller.show_debug()
                                    if controller.session.phase == Phase.APPROVAL
                                    else controller.show_workspace())
     if smoke_test:
         # Exercise both packaged views and shared lifecycle without external I/O.
+        from desktop.quick_command import QuickDialog, QuickSettings
+        # Construct frozen imports and the native handle without registering a
+        # user's global shortcut, taking a microphone, or starting a real turn.
+        controller.quick.ensure_dialog()
+        controller.quick.settings_dialog = QuickSettings(controller.quick)
         controller.show_debug()
         controller.show_workspace()
         controller.backend.start('Offline installed-package review smoke', 'command')

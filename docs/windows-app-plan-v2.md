@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1–W5 (including W1.5/W2.5) implemented; W6 next. Physical acceptance remains pending.**
+Status: **W1–W6 (including W1.5/W2.5) implemented; W7 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -476,6 +476,37 @@ required before merge. W3 concurrent execution is still next.
   media-player isolation and approval regressions remain. Hardware acceptance
   remains pending; W6 Quick Command and W7 audio are not implemented here.
 
+### W6 Quick Command, hotkey and tray (2026-12-07)
+
+- `quick_command.py` provides a compact Aero composer on the pointer's monitor,
+  opened by Workspace Ask, tray, software button or Windows Ctrl+Alt+Space.
+  Its immutable opening/chat/slot/runtime/run/process binding fences stale Send
+  clicks. The shared saved draft survives Escape, selection and restart. Typing
+  synchronously saves to the captured chat; save errors preserve text for copying
+  and block Send. Enter sends once, Shift+Enter inserts a line, Escape hides.
+- Every opening resets read-only policy. Explicit Workspace write uses the same
+  service, resume/conflict/concurrency checks as the full composer. No new chat,
+  approval decision or audio is triggered. Busy/empty/unavailable targets explain
+  the problem; visible reviews, lock and Music suppress opening/sending.
+- `windows_hotkey.py` wraps RegisterHotKey/UnregisterHotKey with MOD_NOREPEAT,
+  finite configurable chords and rollback on conflict or preference-save failure.
+  Only the primary normal app registers; package smoke and isolated UI fixtures
+  do not claim the user's shortcut. Settings persist in existing SQLite
+  preferences; non-Windows previews retain tray/software/Ask entry points.
+- Activation/restoration uses ordinary Windows foreground rules, never input
+  injection or thread attachment. Denial is reported, and switching to another
+  window suppresses restoration. Lock hides the composer/settings and keeps the
+  draft. Full Workspace, Debug and Quit keep their shared lifecycle.
+- Tray exposes Quick Command/settings and connection/task/review counts.
+  Deduplicated background completion/error/review notifications contain only
+  slot/status information and cannot execute or approve. W6 has no Pi changes.
+- Automated coverage includes disconnected operation, draft restart/shared edits,
+  policy reset, explicit submit, stale/hidden/reopened presses, run/selection/lock
+  transitions, denied focus, notification deduplication, monitor bounds, native
+  API signatures/conflicts/cleanup, preference rollback and a Windows native
+  WM_HOTKEY delivery check. Real user shortcuts and cross-app focus still need
+  manual Windows acceptance; dictation remains W7.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
@@ -483,7 +514,7 @@ required before merge. W3 concurrent execution is still next.
 - [x] Four concurrent turns in separate safe workspaces; fifth blocked (W3 automated coverage).
 - [x] Chats and drafts persist across restart; genuine thread continuation works (W2 automated protocol coverage; live account acceptance pending).
 - [x] Four slot assignments persist; no hidden automatic reassignment (W2).
-- [ ] Quick Command targets correct chat, preserves drafts, restores focus.
+- [x] Quick Command targets correct chat, preserves drafts, restores focus (W6 automated coverage; native cross-app acceptance pending).
 - [x] Ask/Speak/Music routing occupies bottom row; two primary spares inert (W4; audio/media functionality later).
 - [x] Music down/up, duplicate events, chords, disconnect, lost release, lock,
       reconnect and mode transition tested; no accidental AI action.
@@ -525,7 +556,7 @@ and live device testing require owner verification.
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
 in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
-stage by stage, starting W6 after W1/W1.5/W2/W2.5/W3/W4/W5, preserving Debug Mode and the working Pi image.
+stage by stage, starting W7 after W1/W1.5/W2/W2.5/W3/W4/W5/W6, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.

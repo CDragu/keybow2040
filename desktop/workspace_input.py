@@ -94,9 +94,7 @@ class WorkspaceInput:
                 return c._workspace_failure('Assign a conversation to a slot before using Ask.')
             if self.review.dialog and self.review.dialog.isVisible():
                 return c._workspace_failure('Finish or close the visible review before opening the composer.')
-            c.show_workspace()
-            c.workspace.prompt.setFocus()
-            return True
+            return c.show_quick_command()
         if action == 'stop':
             return c.cancel_target(target, source='Pi', input_guard=guard)
         if action == 'review':

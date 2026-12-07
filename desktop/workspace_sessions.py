@@ -249,15 +249,20 @@ class WorkspaceSessions:
         return self._workspace_failure('This slot is empty. Choose a saved chat, then Assign to slot.')
 
     def save_draft(self, text):
-        if not self.chat_id or self.history_error:
-            return
+        return self.save_chat_draft(self.chat_id, text)
+
+    def save_chat_draft(self, identity, text):
+        if not identity or self.history_error or self.closed:
+            return False
         try:
-            if text != self.current_chat['draft']:
-                self.history.update_chat(self.chat_id, draft=text)
+            if text != self.history.chat(identity)['draft']:
+                self.history.update_chat(identity, draft=text)
                 self.history_revision += 1
-        except sqlite3.Error as exc:
+            return True
+        except (sqlite3.Error, ValueError) as exc:
             self.history_error = f'Could not save history: {exc}. New turns are disabled.'
             self._workspace_failure(self.history_error)
+            return False
 
     def submit_chat(self, prompt, sandbox='read-only'):
         if not self.chat_id or self.history_error:
@@ -349,6 +354,19 @@ class WorkspaceSessions:
                 self._flush_runtime(runtime)
         if self.debug and runtime is self.current_runtime:
             self.debug.render()
+        if self.debug and self.managed and not self.closed:
+            phase = runtime.session.phase
+            request = runtime.session.request
+            key = (runtime.session.run_id, phase, request.request_id if request else None)
+            previous = self._notifications.get(runtime.session.identity)
+            self._notifications[runtime.session.identity] = key
+            foreground = any(w and w.isVisible() and w.isActiveWindow() for w in (self.debug, self.workspace))
+            if key != previous and (runtime is not self.current_runtime or not foreground):
+                text = {Phase.APPROVAL: 'Needs review. Open Workspace and select its slot.',
+                        Phase.COMPLETED: 'Task completed.', Phase.FAILED: 'Task failed.'}.get(phase)
+                if text:
+                    slot = next((n for n, identity in self.history.slots().items() if identity == runtime.chat_id), None)
+                    self.notify(f'Keybow · Slot {slot:02d}' if slot else 'Keybow · Debug', text)
         self.changed.emit()
 
     def _flush_runtime(self, runtime):
@@ -397,6 +415,10 @@ class WorkspaceSessions:
                 runtime.real.command = command
 
     def set_session_locked(self, locked):
+        if locked and hasattr(self, 'quick'):
+            self.quick.hide(restore=False, save=False)
+            if self.quick.settings_dialog:
+                self.quick.settings_dialog.hide()
         if hasattr(self, 'workspace_input'):
             self.workspace_input.reset(self.debug._physical_held, hide_review=locked)
         for runtime in self.all_runtimes():
