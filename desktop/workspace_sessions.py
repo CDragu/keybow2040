@@ -265,7 +265,10 @@ class WorkspaceSessions:
             self._workspace_failure(self.history_error)
             return False
 
-    def submit_chat(self, prompt, sandbox='read-only'):
+    def attachment_signature(self):
+        return tuple((row['id'],row['digest']) for row in self.history.attachment_rows(self.chat_id)) if self.chat_id else ()
+
+    def submit_chat(self, prompt, sandbox='read-only', attachment_signature=None):
         if self.dictation.active:
             return self._workspace_failure('Release Speak and finish or cancel dictation before sending.')
         if not self.chat_id or self.history_error:
@@ -288,6 +291,14 @@ class WorkspaceSessions:
         runtime = self.current_runtime  # immutable target for all subsequent work
         self.workspace_input.observe_context()
         try:
+            signature = self.attachment_signature()
+            if signature and attachment_signature is None:
+                return self._workspace_failure('Review attachments in Workspace or Quick Command before sending.')
+            if attachment_signature is not None and signature != attachment_signature:
+                return self._workspace_failure('Attachments changed. Review them and press Send again.')
+            from desktop.attachments import validate_batch
+            snapshots = validate_batch([self.history.attachment(self.chat_id,key) for key,_ in signature])
+            wire_inputs = [item.wire() for item in snapshots]
             scope = workspace_scope(chat['directory'])
             for other in self.all_runtimes():
                 if other is runtime or not other.busy:
@@ -305,10 +316,10 @@ class WorkspaceSessions:
                 return False
             if self.mode == 'real':
                 self.real_backend.restore_thread(chat['thread_id'])
-            turn = self.history.begin_turn(self.chat_id, prompt)
+            turn = self.history.begin_turn(self.chat_id, prompt, [key for key,_ in signature])
             runtime.active_turn = (self.chat_id, turn, self.session.run_id + 1)
             runtime.scope, runtime.sandbox = scope, sandbox
-            started = (runtime.real.start(prompt, sandbox) if runtime.mode == 'real'
+            started = (runtime.real.start(prompt, sandbox, attachment_inputs=wire_inputs) if runtime.mode == 'real'
                        else runtime.simulator.start(prompt, self.debug.scenario_picker.currentData()))
             if not started:
                 self.history.snapshot(turn, '', 'failed', 'Request was not started.')
@@ -316,6 +327,7 @@ class WorkspaceSessions:
                 return False
             if not runtime.real.resume_error:
                 self.history.update_chat(self.chat_id, draft='')
+                self.history.clear_draft_attachments(self.chat_id,[key for key,_ in signature])
             self.workspace_error = ''
             self.workspace_input.observe_context()
             self.flush_history()
@@ -389,6 +401,7 @@ class WorkspaceSessions:
                 state, outcome = 'interrupted', 'App closed before completion; approvals are stale.'
             self.history.snapshot(turn, runtime.session.output, state, outcome,
                                   thread_id=runtime.real.thread_id if runtime.mode == 'real' else None)
+            self.history.save_details(turn,runtime.session.activities,runtime.session.diff)
             if runtime.real.resume_error:
                 self.history.update_chat(chat, readonly_reason=runtime.real.resume_error)
             runtime.saved_thread_id = runtime.real.thread_id if runtime.mode == 'real' else None

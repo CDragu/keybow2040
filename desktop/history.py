@@ -2,9 +2,11 @@
 import os
 from pathlib import Path
 import sqlite3
+import json
+import re
 from uuid import uuid4
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def canonical_directory(path):
@@ -58,6 +60,22 @@ class HistoryStore:
                 INSERT INTO slots(slot) VALUES(1),(2),(3),(4);
                 CREATE TABLE preferences(key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 PRAGMA user_version=1;
+                COMMIT;
+            """)
+        if version < 2:
+            self.db.executescript("""
+                BEGIN;
+                CREATE TABLE attachments(id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                    turn_id TEXT REFERENCES turns(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL,
+                    payload BLOB NOT NULL, digest TEXT NOT NULL);
+                CREATE INDEX attachment_chat ON attachments(conversation_id,turn_id);
+                CREATE TABLE turn_details(turn_id TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+                    activity TEXT NOT NULL DEFAULT '[]', diff TEXT NOT NULL DEFAULT '');
+                CREATE TABLE prompt_templates(id TEXT PRIMARY KEY, title TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    body TEXT NOT NULL);
+                PRAGMA user_version=2;
                 COMMIT;
             """)
         with self.db:
@@ -144,13 +162,20 @@ class HistoryStore:
             self.db.execute("DELETE FROM conversations WHERE id=?", (identity,))
             self.db.execute("DELETE FROM preferences WHERE key='selected_chat' AND value=?", (identity,))
 
-    def begin_turn(self, identity, prompt):
+    def begin_turn(self, identity, prompt, attachment_ids=()):
         self.chat(identity)
         turn = uuid4().hex
         with self.db:
             self.db.execute("INSERT INTO turns(id,conversation_id,state) VALUES(?,?,'working')", (turn, identity))
             self.db.execute("INSERT INTO messages(turn_id,role,content) VALUES(?,'user',?)", (turn, prompt))
             self.db.execute("INSERT INTO messages(turn_id,role,content) VALUES(?,'assistant','')", (turn,))
+            for attachment in attachment_ids:
+                row = self.db.execute('SELECT * FROM attachments WHERE id=? AND conversation_id=? AND turn_id IS NULL',
+                                      (attachment,identity)).fetchone()
+                if row is None:
+                    raise ValueError('Attachments changed; review them before sending.')
+                self.db.execute('INSERT INTO attachments VALUES(?,?,?,?,?,?,?,?)',
+                    (uuid4().hex,identity,turn,row['name'],row['kind'],row['mime'],row['payload'],row['digest']))
         return turn
 
     def snapshot(self, turn, output, state, outcome, *, thread_id=None):
@@ -174,12 +199,90 @@ class HistoryStore:
                               (identity,)).fetchone()
         return dict(row) if row else None
 
+    def attachment_rows(self, identity, turn=None):
+        return [dict(row) for row in self.db.execute(
+            'SELECT id,name,kind,mime,length(payload) AS size,digest FROM attachments '
+            'WHERE conversation_id=? AND turn_id IS ? ORDER BY rowid', (identity,turn))]
+
+    def attachment(self, identity, attachment_id):
+        from desktop.attachments import Attachment
+        row = self.db.execute('SELECT * FROM attachments WHERE id=? AND conversation_id=?',
+                              (attachment_id,identity)).fetchone()
+        if row is None:
+            raise ValueError('Attachment no longer exists.')
+        item = Attachment(row['name'],row['kind'],row['mime'],bytes(row['payload']))
+        if item.digest != row['digest']:
+            raise ValueError('Attachment snapshot is corrupt; remove it before sending.')
+        return item
+
+    def add_attachment(self, identity, item):
+        from desktop.attachments import validate_batch
+        self.chat(identity)
+        existing = self.attachment_rows(identity)
+        validate_batch([self.attachment(identity,row['id']) for row in existing] + [item])
+        key = uuid4().hex
+        with self.db:
+            self.db.execute('INSERT INTO attachments VALUES(?,?,NULL,?,?,?,?,?)',
+                            (key,identity,item.name,item.kind,item.mime,item.payload,item.digest))
+        return key
+
+    def remove_attachment(self, identity, attachment_id):
+        with self.db:
+            self.db.execute('DELETE FROM attachments WHERE conversation_id=? AND id=? AND turn_id IS NULL',
+                            (identity,attachment_id))
+
+    def clear_draft_attachments(self, identity, attachment_ids):
+        with self.db:
+            self.db.executemany('DELETE FROM attachments WHERE conversation_id=? AND id=? AND turn_id IS NULL',
+                                [(identity,key) for key in attachment_ids])
+
+    def save_details(self, turn, activity, diff):
+        with self.db:
+            self.db.execute('INSERT INTO turn_details VALUES(?,?,?) ON CONFLICT(turn_id) DO UPDATE '
+                            'SET activity=excluded.activity,diff=excluded.diff',
+                            (turn,json.dumps(activity,ensure_ascii=False),diff))
+
+    def details(self, identity, turn):
+        row = self.db.execute('SELECT d.* FROM turn_details d JOIN turns t ON t.id=d.turn_id '
+                              'WHERE t.conversation_id=? AND d.turn_id=?',(identity,turn)).fetchone()
+        return (json.loads(row['activity']), row['diff']) if row else ([], '')
+
+    def templates(self):
+        return [dict(row) for row in self.db.execute('SELECT * FROM prompt_templates ORDER BY title COLLATE NOCASE')]
+
+    def save_template(self, title, body, identity=None):
+        if not isinstance(title,str) or not 0 < len(title.strip()) <= 80 or not isinstance(body,str) or not 0 < len(body.strip()) <= 10000:
+            raise ValueError('Use a title up to 80 characters and prompt up to 10,000 characters.')
+        if identity is None and len(self.templates()) >= 50:
+            raise ValueError('The local prompt library holds at most 50 prompts.')
+        key = identity or uuid4().hex
+        with self.db:
+            if identity:
+                if not self.db.execute('UPDATE prompt_templates SET title=?,body=? WHERE id=?',
+                                      (title.strip(),body,key)).rowcount:
+                    raise ValueError('Prompt no longer exists.')
+            else:
+                self.db.execute('INSERT INTO prompt_templates VALUES(?,?,?)',(key,title.strip(),body))
+        return key
+
+    def delete_template(self, identity):
+        with self.db:
+            self.db.execute('DELETE FROM prompt_templates WHERE id=?',(identity,))
+
     def export_markdown(self, identity):
         chat = self.chat(identity)
         parts = [f"# {chat['title']}", f"Project: {chat['directory']}", f"Backend: {chat['backend']}"]
         for turn in self.turns(identity):
             parts.extend(["## You", turn['prompt'], "## Assistant", turn['output'],
                           f"Status: {turn['state']} · {turn['outcome']}"])
+            for row in self.attachment_rows(identity,turn['id']):
+                parts.append(f"Attachment: {row['name']} ({row['kind']}, {row['size']} bytes) · SHA-256 {row['digest']}")
+            activity,diff = self.details(identity,turn['id'])
+            if activity:
+                parts.append('Activity (reported by Codex):\n' + '\n'.join(a['summary'] for a in activity))
+            if diff:
+                fence = '`' * max(3, max((len(run) for run in re.findall(r'`+',diff)),default=0)+1)
+                parts.append('Reported diff:\n'+fence+'diff\n'+diff+'\n'+fence)
         return "\n\n".join(parts) + "\n"
 
     def close(self):

@@ -1025,6 +1025,12 @@ def main():
         # user's global shortcut, taking a microphone, or starting a real turn.
         controller.quick.ensure_dialog()
         controller.quick.settings_dialog = QuickSettings(controller.quick)
+        # Rich views construct from an in-memory simulated chat; no file picker,
+        # screenshot, upload, real backend, or microphone is invoked by smoke.
+        controller.create_chat(Path.cwd(),'Installed rich composer smoke','simulator')
+        controller.assign_slot(1)
+        controller.rich.open_context().hide()
+        controller.rich.open_activity().hide()
         controller.show_debug()
         controller.show_workspace()
         controller.backend.start('Offline installed-package review smoke', 'command')

@@ -227,12 +227,14 @@ class QuickCommand:
                 self.rendering = False
         d.send.setEnabled(not self.sent and not self.save_error and bool(d.prompt.toPlainText().strip())
                           and not c.workspace_input.router.suppressed and not c.dictation.active)
+        count = len(c.attachment_signature())
+        d.context.setText(f'Context · {count}' if count else 'Context…')
 
     def submit(self, captured=None):
         if self.submitting or self.sent or not self.dialog or not self.dialog.isVisible():
             return False
         d, c = self.dialog, self.c
-        target, text, policy = captured or d.capture()
+        target, text, policy, attachments = captured or d.capture()
         if (not self.valid(target) or target != self.target or (captured is not None and captured != d.capture())
                 or c.busy or self.blocked()
                 or not d.isActiveWindow() or not d.windows.is_foreground()):
@@ -242,7 +244,7 @@ class QuickCommand:
             return False
         self.submitting = True
         try:
-            started = c.submit_chat(text, policy)
+            started = c.submit_chat(text, policy, attachments)
         finally:
             self.submitting = False
         if not started:
@@ -352,6 +354,11 @@ class QuickDialog(QDialog):
         self.read_only.setChecked(True)
         actions.addWidget(self.read_only)
         actions.addWidget(self.write)
+        self.context = QPushButton('Context…')
+        self.context.setAutoDefault(False)
+        self.context.setToolTip('Preview attachments and insert saved prompts before Send.')
+        self.context.clicked.connect(service.c.rich.open_context)
+        actions.addWidget(self.context)
         actions.addStretch()
         self.send = QPushButton('Send')
         self.send.setAutoDefault(False)
@@ -369,7 +376,8 @@ class QuickDialog(QDialog):
         self.windows = WindowsSession(self.winId())
 
     def capture(self):
-        return self.service.target, self.prompt.toPlainText(), 'workspace-write' if self.write.isChecked() else 'read-only'
+        return (self.service.target, self.prompt.toPlainText(), 'workspace-write' if self.write.isChecked() else 'read-only',
+                self.service.c.attachment_signature())
 
     def edited(self):
         self.service.save()

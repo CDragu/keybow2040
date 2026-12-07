@@ -56,6 +56,8 @@ class SessionController:
         self.presented: Optional[tuple[int, str]] = None
         self.outcome = ""
         self.output = ""
+        self.activities = []
+        self.diff = ''
         self.history: list[str] = ["Keybow desktop ready. Choose Simulator or Real Codex."]
         self._seen: set[str] = set()
         self._observers: list[Callable[[], None]] = []
@@ -76,6 +78,24 @@ class SessionController:
             self.output += text
             self._notify()
 
+    def replace_output(self,text):
+        if self.output != text:
+            self.output = text
+            self._notify()
+
+    def activity(self, item_id, kind, status, summary, detail):
+        record = {'id':str(item_id)[:128], 'kind':kind, 'status':str(status)[:40],
+                  'summary':str(summary)[:240], 'detail':str(detail)[:4000]}
+        self.activities = [a for a in self.activities if a['id'] != record['id']]
+        self.activities.append(record)
+        self.activities = self.activities[-50:]
+        self._notify()
+
+    def set_diff(self, diff):
+        if isinstance(diff,str):
+            self.diff = diff[:200000] + ('\n[Display truncated at 200,000 characters]' if len(diff) > 200000 else '')
+            self._notify()
+
     def set_project(self, path: str):
         if self.phase != Phase.IDLE or not path.strip():
             return False
@@ -87,6 +107,8 @@ class SessionController:
         if self.phase != Phase.IDLE or not prompt.strip():
             return False
         self.run_id += 1
+        self.activities = []
+        self.diff = ''
         self._seen.clear()
         self.prompt = prompt.strip()
         self.output = ""

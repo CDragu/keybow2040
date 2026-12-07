@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W7)
+## V2 Workspace (W8)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -31,6 +31,61 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
    choices. There is no default Enter-to-approve action. Closing/Escape keeps
    the request pending; lock and expiry still decline it. Debug retains its
    original review UI and mappings as a separate mode.
+
+### Rich chat and context (W8)
+
+Assistant responses render streaming Markdown, including fenced code blocks, in
+both saved history and the current turn. Selection and scrolling remain above
+the bottom composer. Raw HTML, remote/local Markdown resources and link opening
+are disabled; code is selectable text and never runs from the conversation.
+
+Choose **Context…** in Workspace or Quick Command for an idle chat:
+
+1. **Add file…** previews a UTF-8 text/code file or PNG/JPEG. **Capture screen…**
+   captures the monitor under the pointer after hiding the composer windows.
+   Check the entire preview for private information. Capturing is an explicit
+   click, never a background activity; an unavailable screen can be attached as
+   an image file instead.
+2. Choose **Attach this preview** to save those exact bytes to this chat's draft.
+   Previewing alone does not attach anything. Remove unwanted draft attachments
+   here. Later edits to the source file do not change the saved snapshot.
+3. Review the composer, attachment count and sandbox policy, then press **Send**.
+   Attachment changes invalidate an already pressed Send. Quick Command uses its
+   captured chat; switching chats never retargets a send or an open Context edit.
+   Debug refuses to submit a draft containing attachments because it lacks this
+   preview flow. Successful submission clears the captured draft attachments;
+   immediate start refusal leaves them available for retry.
+
+Limits are four attachments and 768,000 payload bytes per draft, with 256,000
+bytes per UTF-8 text file and 512,000 per converted image. Binary files, unsupported
+images and duplicate payloads are rejected. Image input must be under 8 MB and
+16 million pixels; previews convert to at most 1600×1200 (PNG or JPEG). The
+converted snapshot is exactly what is saved and sent. Codex receives text inputs
+and embedded image data only after explicit Send; the simulator records context
+locally but does not interpret it. Actual image understanding depends on the
+configured Codex model/account and still needs live acceptance.
+
+The **Prompt library** tab saves up to 50 local reusable prompts (80-character
+titles, 10,000-character bodies). **Insert into draft** appends editable text;
+it never sends, changes policy or approves anything. Templates are shared across
+local chats and remain when a chat is deleted. Delete templates individually.
+
+**Activity & diff…** opens a read-only view pinned to the chosen chat. Select a
+turn to inspect reported command/file activity, output details, highlighted diff
+and its sent attachment snapshots. Live status updates stay with their turn.
+This is backend-reported information, not an independent filesystem audit or an
+Apply/Approve action; approval review remains in its separate foreground window.
+Activity retains up to 50 items, 4,000 detail characters per item and 200,000 diff
+characters, with truncation marked. Old turns remain available after restart.
+
+Attachments (including screenshots), templates and activity are stored locally
+in the Workspace SQLite database. Its schema upgrades from v1 to v2 while keeping
+existing chats, slots, drafts and history. Treat the database as private chat data.
+Deleting a chat removes its attachment snapshots and turn details. Markdown
+exports include attachment names/digests and reported activity/diffs, not raw file
+or image payloads. There is no automatic execution queue; every turn requires
+explicit Send. W8 adds software controls only: no spare key assignments, Pi image
+change or change to Debug's original mappings.
 
 ### Fixed physical keys (Workspace)
 

@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1–W7 (including W1.5/W2.5) implemented; W8 next. Physical acceptance remains pending.**
+Status: **W1–W8 (including W1.5/W2.5) implemented; W9 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -534,7 +534,48 @@ required before merge. W3 concurrent execution is still next.
 - Windows needs desktop microphone permission and a usable installed local speech
   engine/language. Missing support gives an actionable error and leaves typed
   input intact. Real microphone timing/quality/permissions and physical Pi Speak
-  acceptance remain pending; W8 richer chat features are next.
+  acceptance remain pending; W8 richer chat features are recorded below.
+
+### W8 rich chat and developer context (2026-12-07)
+
+- `chat_view.py` renders streamed and saved Markdown/code with Qt's text engine,
+  preserving bottom-follow/reading position. HTML and external/local resources
+  are disabled, links never launch, and conversation code cannot execute.
+- `attachments.py` and `rich_context.py` implement software-only file and explicit
+  monitor screenshot previews. Attach commits an immutable bounded text/image
+  snapshot to the captured chat; Send separately submits it. Counts, digests,
+  previews, remove actions and original sent snapshots are available. No path
+  references, arbitrary RPC input types or remote image URLs are accepted.
+- Context edits and Send bind chat/runtime/run/process plus the attachment
+  signature. Stale controls cannot retarget another chat. Draft snapshots survive
+  restart or immediate start failure; successful submission copies sent bytes
+  and removes captured draft rows. Debug cannot invisibly send attachments.
+  Preview windows hide on lock/shutdown. The offline simulator records snapshots
+  without claiming to interpret them. Screenshot availability is platform-specific.
+- `history.py` upgrades schema v1→v2 transactionally, preserving prior chats and
+  assignments. Snapshots, bounded turn activity/diffs and local prompt templates
+  survive restart. Chat deletion cascades snapshots/details; shared templates
+  remain until individually deleted. Exports include attachment manifests/digests,
+  reported activity and diffs, not raw attachment payloads. The database contains
+  private chat context; previews never send automatically.
+- Activity & diff is pinned to its chat/turn and read-only, with expandable tool
+  output and highlighted reported changes. Aggregate turn diffs and command/file
+  item events stay scoped to matching live turns. Existing approval requests,
+  foreground review, sandbox defaults and four-session isolation remain intact.
+- Prompt library provides local save/update/delete and append-to-draft only.
+  The optional automatic queue is deferred: every execution remains explicit.
+  No new dependency, physical binding, Pi image change or Debug remapping.
+- Protocol shapes were checked against the installed Codex 0.172.0-alpha.2
+  generated App Server v2 schema: text/image inputs, command/file items and
+  `turn/diff/updated`. Fake transport tests exercise those shapes and stale event
+  isolation; they do not claim live account/model image acceptance.
+- Automated coverage includes schema migration/restart/deletion, immutable input
+  copies, payload limits and resource blocking, streamed Markdown item completion,
+  screenshot/file preview versus attach, stale send/target checks, prompt insertion
+  and pinned read-only activity/snapshots. All 225 desktop tests completed locally
+  (six platform-specific skips), plus source smoke. Windows CI runs the new
+  domain and Qt cases; installer smoke opens both new dialogs. Manual Windows,
+  account/model and physical acceptance remain for W9.
 
 ## 8. Acceptance checklist
 
@@ -554,6 +595,7 @@ required before merge. W3 concurrent execution is still next.
 - [x] Stop captures its selected task; errors do not affect other sessions (W3).
 - [x] LEDs reflect independent real states and restore after Music release (W5 automated coverage; physical acceptance pending).
 - [x] Dictation stops safely on release/disconnect and never auto-submits (W7 automated coverage; live microphone acceptance pending).
+- [x] Rich Markdown/context/diff/prompt features have automated coverage (W8; live account/model acceptance pending).
 - [ ] Windows package installs and runs on clean PC; startup optional.
 - [ ] Hardware tests on working Pi image recorded separately from simulated CI.
 
@@ -585,7 +627,7 @@ and live device testing require owner verification.
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
 in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
-stage by stage, starting W8 after W1/W1.5/W2/W2.5/W3/W4/W5/W6/W7, preserving Debug Mode and the working Pi image.
+stage by stage, starting W9 after W1/W1.5/W2/W2.5/W3/W4/W5/W6/W7/W8, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.
