@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W5)
+## V2 Workspace (W6)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -40,7 +40,7 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
 | 7 | Approve once, only after visible foreground review and fresh key-down |
 | 8 | Decline, with the same review safeguards |
 | 3 | Stop the captured selected task |
-| 0 | Ask: show/focus the selected chat's existing bottom composer |
+| 0 | Ask: open Quick Command for the selected idle chat |
 | 1 | Speak: reserved routing/lifecycle; dictation arrives in W7 |
 | 2 | Hold Music for Spotify; release to return to AI controls |
 | 4 / 5 | Unassigned primary spares; no action |
@@ -51,9 +51,56 @@ slot opens chat selection/creation in software, never silently creates a chat.
 An empty selected slot cannot Stop/Ask/approve the previous chat. Assignment
 still requires an explicit click and confirmation for an occupied slot.
 
-**Ask focuses the existing composer.** The separate floating Quick Command
-and global shortcut come in W6. Speak does not record audio yet. Debug keeps its
-original seven Spotify controls and legacy LED effects.
+**Ask opens Quick Command.** Speak does not record audio yet. Debug keeps its
+original mapping, seven Spotify controls and legacy LED effects.
+
+### Quick Command and the tray
+
+Press **Ctrl+Alt+Space** anywhere on Windows, hold no modifier on the Pi and press
+**Ask (0)**, choose **Quick Command** from the tray, or use the Workspace button.
+The compact window opens on the monitor under the pointer without raising the
+full Workspace. It works with no Pi and while other chats run. Select an idle
+assigned chat first; a busy, empty, archived or read-only-history target explains
+why it cannot open. It never steals focus from a visible approval review.
+
+The header names the captured slot, chat, folder and backend. Type your request:
+**Enter** sends, **Shift+Enter** adds a line, and **Escape** keeps the draft and
+hides. The Quick Command and full Workspace share the same saved per-chat draft.
+Selection, reassignment, lock, view/run/process changes and reopening invalidate
+old Send presses; text is never moved to a different chat. Save failures leave
+the text available to copy and disable Send rather than clearing it.
+
+Every opening starts **Read-only**. Choose **Workspace write** explicitly in that
+window to permit in-project edits under the existing sandbox rules. Send uses
+the same four-slot service, thread resume, conflict checks and approval policy
+as Workspace; it never sends an approval decision or creates a new chat.
+
+Use **Quick Command settings…** in the tray or Debug's Settings menu to disable
+the global shortcut or choose Ctrl+Alt+Space, Ctrl+Shift+Space, Ctrl+Alt+K or
+Ctrl+Alt+Q. A conflicting replacement keeps the previous working registration;
+the settings window reports the error. Preferences persist in the existing
+Workspace SQLite preferences table. Non-Windows source previews support the
+window and drafts; the system-wide shortcut is Windows-only.
+
+By default, sending hides the window and attempts to restore the previous
+foreground window. Disable **Hide after sending** to keep a sent/read-only
+confirmation visible; reopen Quick Command for another request when the chat is
+idle. Escape also attempts focus restoration. If you have already switched to
+another window, Keybow leaves it alone. If Windows denies activation/restoration,
+Keybow reports it; click the desired window manually. No keyboard injection or
+foreground-lock bypass is used. Native focus behavior across applications still
+needs manual Windows acceptance.
+
+The tray shows Pi connection, task and review counts, plus Workspace, Quick
+Command, shortcut settings, Debug and Quit. Background completion, error and
+review notifications contain only slot/status information and are deduplicated;
+they never start a task or approve a request. Quit keeps the existing active-task
+confirmation. Lock hides Quick Command/settings, preserves drafts and applies
+the existing decline policy to all real pending reviews.
+
+W6 changes only the desktop; no additional Pi firmware, OS or pairing update is
+needed for Ask or the global shortcut. The W5 LED capability requirements below
+still apply.
 
 ### Hold Music for Spotify
 

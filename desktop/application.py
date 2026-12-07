@@ -1,8 +1,4 @@
-"""Shared desktop services and view lifecycle (V2 W1).
-
-The legacy Debug view remains the review/physical-routing adapter until W4.
-Hiding or switching views never constructs another backend, worker or Pi link.
-"""
+"""Shared services, four-slot workspace and background desktop lifecycle."""
 from pathlib import Path
 import time
 import sqlite3
@@ -53,6 +49,8 @@ class ApplicationController(QObject, WorkspaceSessions):
         self.closed = False
         self.tray = None
         self.tray_menu = None
+        self.tray_status = None
+        self._notifications = {}
         self._routing_suspended = False
         self._mapping_since = 0
         self._blocked_keys = set()
@@ -75,6 +73,8 @@ class ApplicationController(QObject, WorkspaceSessions):
             raise RuntimeError("Only one Debug adapter may own the shared services.")
         self.debug = window
         self.workspace_input = WorkspaceInput(self)
+        from desktop.quick_command import QuickCommand
+        self.quick = QuickCommand(self)
         # These callbacks deliberately use current service references, including
         # injected test transports, rather than capturing a replaced service.
         for interval, callback in (
@@ -98,7 +98,19 @@ class ApplicationController(QObject, WorkspaceSessions):
 
     def _poll_link(self):
         self.debug._poll_link()
+        if self.tray_status:
+            pi = 'connected' if self.keybow_server.connected else 'listening' if self.keybow_server.running else 'disabled'
+            self.tray_status.setText(f'Pi {pi} · {self.active_count}/4 active · {self.pending_count} review(s)')
         self.changed.emit()  # connection/status changes need not emit session events
+
+    def notify(self, title, message):
+        if self.debug:
+            self.debug.statusBar().showMessage(message)
+        if self.tray and not self.closed and not self.debug._session_locked:
+            self.tray.showMessage(title, message, QSystemTrayIcon.Information, 5000)
+
+    def show_quick_command(self):
+        return self.quick.open()
 
     def physical_allowed(self, index, received):
         return (self.interface == "debug" and not self._routing_suspended and index not in self._blocked_keys
@@ -143,6 +155,8 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.workspace is None:
             from desktop.workspace import WorkspaceWindow
             self.workspace = WorkspaceWindow(self)
+        if self.quick.dialog and self.quick.dialog.isVisible():
+            self.quick.hide(restore=False)
         self.managed = True
         self.debug.hide()
         self._show(self.workspace)
@@ -197,6 +211,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.closed:
             return
         self.closed = True
+        self.quick.close()
         self.workspace_input.reset(self.debug._physical_held, hide_review=True)
         for runtime in self.all_runtimes():
             if runtime.busy and runtime.active_turn:
@@ -234,7 +249,11 @@ class ApplicationController(QObject, WorkspaceSessions):
                 painter.drawEllipse(x - 2, y - 2, 4, 4)
         painter.end()
         self.tray_menu = QMenu()
+        self.tray_status = self.tray_menu.addAction('Pi disabled · 0/4 active · 0 reviews')
+        self.tray_status.setEnabled(False)
         for name, callback in (("Open Workspace", self.show_workspace),
+                               ("Quick Command", self.show_quick_command),
+                               ("Quick Command settings…", self.quick.open_settings),
                                ("Debug Mode", self.show_debug),
                                ("Quit", self.request_quit)):
             action = QAction(name, self)
