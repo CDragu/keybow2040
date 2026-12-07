@@ -216,8 +216,30 @@ class CodexBackend:
         self.last_error = ""
         self.inflight = False
         self.finished_turns = set()
+        self._resuming = False
+        self.resume_target = None
+        self.resume_error = ""
+
+    def restore_thread(self, thread_id):
+        """Bind the next turn to a durable thread. Never fall back to thread/start."""
+        if self.inflight or self.callbacks or self.session.phase in (Phase.WORKING, Phase.APPROVAL):
+            return False
+        self.resume_target = thread_id or None
+        self.resume_error = ""
+        return True
+
+    def _open_thread(self, project):
+        if self.resume_target:
+            self._resuming = True
+            self._send("thread/resume", {"threadId": self.resume_target, "cwd": project,
+                       "approvalPolicy": "on-request", "sandbox": self.sandbox}, "thread/resume")
+        else:
+            self._start_thread(project)
 
     def start(self, prompt, sandbox="read-only"):
+        if self.resume_error:
+            self.session._emit(self.resume_error)
+            return False
         if self.session.phase != Phase.IDLE or not prompt.strip():
             return False
         if self.inflight or self.callbacks:
@@ -252,10 +274,11 @@ class CodexBackend:
                         "version": "0.4.0",
                     },
                 }, "initialize")
-            elif self.thread_id and self.thread_project == project:
+            elif (self.thread_id and self.thread_project == project
+                  and (not self.resume_target or self.resume_target == self.thread_id)):
                 self._start_turn()
             else:
-                self._start_thread(project)
+                self._open_thread(project)
         except (CodexUnavailable, OSError) as exc:
             self._fail(str(exc))
         return True
@@ -328,19 +351,34 @@ class CodexBackend:
         if "error" in msg:
             error = msg["error"]
             message = error.get("message", str(error)) if isinstance(error, dict) else str(error)
-            self._fail(f"{tag}: {message}")
+            if tag == "thread/resume":
+                self.resume_error = f"Thread resume failed: {message}. History is read-only; create a new chat."
+            self._fail(self.resume_error if tag == "thread/resume" else f"{tag}: {message}")
             return
         result = msg.get("result", {})
+        if not isinstance(result, dict):
+            raise ValueError("Expected an object RPC result.")
         if tag == "initialize":
             self.transport.notify("initialized")
             if self.session.phase == Phase.WORKING:
-                self._start_thread(str(Path(self.session.project).resolve()))
-        elif tag == "thread/start":
+                self._open_thread(str(Path(self.session.project).resolve()))
+        elif tag in ("thread/start", "thread/resume"):
             thread = result.get("thread") or {}
+            if not isinstance(thread, dict):
+                raise ValueError("Expected an object thread.")
+            if tag == "thread/resume" and (
+                    thread.get("id") != self.resume_target or
+                    thread.get("status") != {"type": "idle"} or
+                    not isinstance(result.get("cwd"), str) or
+                    Path(result["cwd"]).resolve() != Path(self.session.project).resolve()):
+                self.resume_error = "Thread resume returned an unexpected thread, project or non-idle status. History is read-only; create a new chat."
+                self._fail(self.resume_error)
+                return
             self.thread_id = _id(thread.get("id"))
             if not self.thread_id:
                 self._fail("thread/start returned no thread ID.")
                 return
+            self._resuming = False
             self.thread_project = str(Path(self.session.project).resolve())
             self.session._emit(f"Connected to Codex thread {self.thread_id[:12]}…")
             self._start_turn()
@@ -613,6 +651,9 @@ class CodexBackend:
         waiting, self.pending_early = self.pending_early, []
         self._invalidate("turn cancelled", reply="cancel", source=source)
         self.session.cancel()
+        if not self.inflight:
+            self.close()  # cancelled initialization/resume cannot hold selection hostage
+            return True
         if self.transport:
             try:
                 for msg, _ in waiting:
@@ -625,6 +666,9 @@ class CodexBackend:
         return True
 
     def _fail(self, message):
+        if self._resuming and not self.resume_error:
+            self.resume_error = f"Thread resume failed: {message}. History is read-only; create a new chat."
+            message = self.resume_error
         self.last_error = message
         self._invalidate("server disconnected")
         if not self.session.complete(False, message):
@@ -632,6 +676,7 @@ class CodexBackend:
         self.close()
 
     def close(self):
+        self._resuming = False
         self._invalidate("server closed")
         if self.transport:
             self.transport.close()

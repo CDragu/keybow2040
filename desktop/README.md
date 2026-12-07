@@ -4,40 +4,78 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace preview (W1 + W1.5)
+## V2 Workspace (W2)
 
-The app opens **Workspace**, a compact view of the current Debug session's
-project, prompt, streamed response, backend, policy and connection status.
-Choose **Open Debug Mode** for the complete original UI, including simulator,
-real Codex, virtual keypad, pairing, Spotify and Settings. From Debug, choose
-**View → Open Workspace** to return. Both views share the same session, backend,
-Spotify worker, approval authority, tray icon and Pi listener. Switching does
-not restart or interrupt a task. Launching the app again activates the existing
-instance instead of starting another listener.
+Workspace now saves local projects, conversations, drafts, messages and turn
+outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
+reopen the sidebar; use **Open Debug Mode** for the original diagnostics, pairing,
+simulator scenarios and foreground approval cards. Debug retains its dark UI.
 
-Workspace uses a spring Aero theme: pale sky/mint colours, softly layered white
-panels, glossy rounded controls and a small daisy accent. Its readable typeface
-prefers Segoe UI Variable Text / Segoe UI on Windows, with installed system
-fallbacks. No font download or native transparency setup is needed. Debug retains
-its original dark appearance. Keyboard focus stays visible and approval notices
-use text as well as amber colour.
+1. Choose **Add project…**, then select an existing local folder. Project paths
+   are canonicalised so directory aliases do not create duplicate projects.
+2. Choose **Real Codex (local)** or **Simulator (offline)** in the sidebar,
+   then **New chat** and a title. A chat's project and backend stay fixed;
+   create another chat to use a different folder or backend.
+3. Select **Slot 01–04 → Assign**. An occupied slot requires confirmation before
+   replacement. Creating more saved chats never reshuffles the four slots.
+4. Type a request and choose **Send**. New chats, startup and chat selection
+   default to **Read-only**. **Workspace write** is an explicit choice that can
+   allow in-project edits without a separate review. **Stop turn** interrupts
+   the current task. W2 runs one turn at a time; W3 adds concurrent execution.
+5. For approvals, open **Debug Mode** and read the complete foreground card.
+   The legacy approval keys and all original safeguards still apply. Pending
+   Debug reviews defer switching back to Workspace. Selection, reassignment,
+   archive and deletion are blocked while work or approvals are outstanding.
 
-Workspace currently remains a read-only preview. Send prompts and
-review approvals in Debug. Persistent projects/chats and genuine thread resume
-are W2; four concurrent slots are W3. Workspace's new physical mappings remain
-disabled until W4 safety tests pass. No Pi update or reflash is needed.
+The sidebar searches titles, drafts, project paths and saved message content.
+**Pin**, **Archive/Restore**, **Export Markdown…**, and **Delete chat…** operate
+on the selected conversation. Archiving clears that chat's slot assignments
+after confirmation. Deleting removes local messages and drafts; it does not
+delete upstream Codex data or promise secure erasure of disk backups.
 
-Debug retains keys 0–4 for Codex and 5–11 for Spotify, including Spotify in the
-background while Debug is the active mode. Workspace suppresses all physical
-key actions. Switching disarms approvals, discards queued gestures, and requires
-held keys to be released and freshly pressed. A pending Debug review or held
-virtual key defers switching with an explanation in Debug's status bar. A review
-that arrives while Workspace is open shows a notice; open Debug to review it.
+History lives in `%USERPROFILE%\.keybow2040\workspace.sqlite3`, separate from
+pairing keys and approval audit data. It includes prompts and assistant text,
+which can contain project information. Diagnostic logs, approval RPCs and pairing
+secrets are not imported into history. Treat this local file and exports as
+private. Versioned schema creation and updates use SQLite transactions.
 
-On Windows, closing either window hides it to the shared tray. The tray offers
-**Open Workspace**, **Debug Mode**, and **Quit**. Quit asks before stopping an
-active turn or approval. Without a tray, closing the window exits with the same
-confirmation. Quick Command, global shortcut and dictation follow in W6–W7.
+Drafts and the selected conversation/slot restore on restart, with no automatic
+request submission. Interrupted runs are labelled as interrupted; old approval
+requests are stale and never replayed. A genuine saved Codex thread is reopened
+with **thread/resume** when you explicitly send a follow-up. The app verifies its
+identity, project and idle status, then starts the new turn with the selected
+sandbox policy. It never replaces a failed resume with a fresh thread. A missing
+thread, unsupported method, non-idle thread or mismatched response leaves history
+read-only and offers the software **New chat** action. History with no saved
+Codex thread also remains read-only. A missing project folder blocks execution
+while preserving the transcript. If history cannot be opened or written, the app
+shows the error and blocks new saved-chat turns; preserve the database for
+recovery rather than deleting it or overwriting it with an older app.
+
+Workspace physical key actions remain disabled until W4. Debug retains keys 0–4
+for Codex and 5–11 for Spotify, including background Spotify while Debug is the
+active mode. Switching views shares the same services, disarms approvals,
+discards queued gestures and requires held keys to be released. No Pi update or
+reflash is needed. The tray offers **Open Workspace**, **Debug Mode**, and **Quit**;
+Quit confirms active work. Quick Command and dictation follow in W6–W7.
+
+### Codex resume protocol verification
+
+W2 checked the installed `codex-cli 0.172.0-alpha.2` using:
+
+```bash
+codex app-server generate-json-schema --out /tmp/keybow-codex-schema
+```
+
+`v2/ThreadResumeParams.json` requires `threadId` and permits `cwd`,
+`approvalPolicy` and `sandbox` overrides. The tested request uses these four
+fields, with `approvalPolicy: on-request`. `ThreadResumeResponse` exposes `thread`
+and `cwd`; its `ThreadStatus` includes `idle`, `active`, `notLoaded` and
+`systemError`. This adapter requires an idle resumed thread and matching IDs/cwd.
+No model task or account sign-in was used to inspect the schema. Backend tests
+cover error/mismatched/malformed responses; the fake App Server exercises resume
+through the actual subprocess/JSONL transport. Installed CLI versions vary:
+unsupported restoration fails visibly instead of silently changing threads.
 
 ## Spotify controls
 
