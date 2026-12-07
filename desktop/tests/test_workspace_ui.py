@@ -94,6 +94,22 @@ class WorkspaceUiTests(unittest.TestCase):
         self.assertTrue(self.service.show_debug())
         self.assertEqual(self.debug.reply_view.toPlainText(), "Streamed response")
 
+    def test_scrolling_history_preserves_read_position_and_follows_when_at_bottom(self):
+        self.service.show_workspace()
+        workspace = self.service.workspace
+        self.debug.session.append_output('Earlier message\n' * 200)
+        self.app.processEvents()
+        bar = workspace.response.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        bar.setValue(0)
+        self.debug.session.append_output('New streamed line\n')
+        self.assertEqual(bar.value(), 0)
+        bar.setValue(bar.maximum())
+        self.debug.session.append_output('Latest streamed line\n')
+        self.assertEqual(bar.value(), bar.maximum())
+        self.assertTrue(workspace.composer.isAncestorOf(workspace.send_button))
+        self.assertGreater(workspace.composer.y(), workspace.response.geometry().bottom())
+
     def test_pending_review_defers_switch_without_resolving_request(self):
         self.debug.send_button.click()
         self.debug.step_button.click()
@@ -130,7 +146,7 @@ class WorkspaceUiTests(unittest.TestCase):
         self.assertTrue(workspace.review_notice.isVisible())
         self.assertTrue(workspace.debug_button.isVisible())
         root = workspace.centralWidget()
-        for widget in (workspace.review_notice, workspace.debug_button, workspace.response):
+        for widget in (workspace.review_notice, workspace.debug_button, workspace.response, workspace.composer, workspace.send_button):
             position = widget.mapTo(root, widget.rect().topLeft())
             self.assertTrue(root.rect().contains(position))
             self.assertTrue(root.rect().contains(widget.mapTo(root, widget.rect().bottomRight())))

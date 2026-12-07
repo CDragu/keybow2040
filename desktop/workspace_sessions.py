@@ -60,7 +60,7 @@ class WorkspaceSessions:
                     self.selected_slot = slot
                     self.history.set_preference('selected_slot', slot)
             if self.workspace:
-                self.workspace.sandbox_picker.setCurrentIndex(0)
+                self.workspace.reset_sandbox()
             self.mode = chat['backend']
             self.session.project = chat['directory']
             self.session.phase = Phase.IDLE

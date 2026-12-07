@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1, W1.5 and W2 implemented; W3 next. Physical acceptance remains pending.**
+Status: **W1, W1.5, W2 and W2.5 implemented; W3 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -258,6 +258,7 @@ Prioritise safety routing before enabling real hardware on the new mappings.
 | W1 | Parallel workspace shell and shared service lifecycle. Existing debug tests pass; toggle UI without second Pi connection or task interruption. |
 | W1.5 | Spring Aero Workspace styling: sky/mint palette, glass-like panels, rounded controls and readable humanist typography. Preserve Debug styling and all W1 safety behavior. |
 | W2 | Projects, SQLite history, drafts, search and actual Codex thread resume. Restart preserves history/assignments; failed resume is explicit. |
+| W2.5 | Scrolling chat above a bottom composer with Send inside the box; explicit radio buttons for read-only/workspace-write policy. Preserve drafts and review safeguards. |
 | W3 | Four-slot session manager. Four independent fake turns run concurrently; selection, output, cancellation and errors isolated; fifth execution rejected; same-tree conflict blocked. |
 | W4 | Fixed input routing and approval safety. Slot gestures, selected review, legacy mapping preserved, no stale/cross-session approvals. Test before enabling hardware. |
 | W5 | Per-slot LED effects and momentary Music modifier. Restore current statuses; reuse Spotify; verify held/reconnect/lock races. |
@@ -357,6 +358,22 @@ smoke workflow before merging. Physical acceptance remains pending.
   installer workflow validates package startup with all new modules.
 - W4 physical mappings, W3 concurrent work and W6/W7 Quick Command/dictation are
   still pending. No Pi OS, firmware, pairing, transport or image changes.
+
+### W2.5 conversation layout (2026-12-07)
+
+Owner requested a chat-style arrangement: scrolling messages above and typing at
+bottom, with Send inside the input box and radio buttons instead of a policy
+dropdown. Workspace now uses one rounded composer containing the draft, exclusive
+Read-only / Workspace write options, Stop and Send. Default/reset and busy/lock
+policies retain W2 behavior; Debug controls remain unchanged. The conversation
+scroll follows new output only when already at the bottom, preserving the reading
+position otherwise. Opening another chat goes to its latest messages.
+
+Automated checks cover exclusive policy selection, sending the actual selected
+policy, reset on a new chat, busy-state controls, composer placement and scrolling
+behavior. Existing restart/draft/approval tests remain in place, and compact review
+checks include composer/Send visibility. Windows installer verification remains
+required before merge. W3 concurrent execution is still next.
 
 ## 8. Acceptance checklist
 

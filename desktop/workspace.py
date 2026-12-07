@@ -1,4 +1,4 @@
-"""Workspace preview over the shared V1 session; durable chats follow in W2."""
+"""Durable Aero Workspace with scrolling conversation and bottom composer."""
 from pathlib import Path
 import sqlite3
 
@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QPlainTextEdit, QPushButton, QRadioButton, QButtonGroup, QVBoxLayout, QWidget,
 )
 from desktop.core import Phase
 from desktop.workspace_theme import AeroBackground, SpringMark, STYLE, readable_font
@@ -147,33 +147,50 @@ class WorkspaceWindow(QMainWindow):
         layout.addWidget(self.review_notice)
 
         conversation_panel, conversation_layout = panel()
-        conversation_layout.addWidget(label("YOUR REQUEST", "section"))
-        self.prompt = QPlainTextEdit()
-        self.prompt.setReadOnly(True)
-        self.prompt.setFixedHeight(76)
-        self.prompt.setAccessibleName("Current Debug session prompt")
-        self.prompt.setPlaceholderText("Your next idea starts here. Open Debug Mode to begin.")
-        conversation_layout.addWidget(self.prompt)
-        self.prompt.textChanged.connect(self.save_draft)
-        commands = QHBoxLayout()
-        self.sandbox_picker = QComboBox()
-        self.sandbox_picker.addItem("Read-only", "read-only")
-        self.sandbox_picker.addItem("Workspace write", "workspace-write")
-        commands.addWidget(self.sandbox_picker)
-        self.send_button = QPushButton("Send")
-        self.send_button.clicked.connect(self.send)
-        commands.addWidget(self.send_button)
-        self.stop_button = QPushButton("Stop turn")
-        self.stop_button.clicked.connect(lambda: controller.debug.cancel_turn())
-        commands.addWidget(self.stop_button)
-        conversation_layout.addLayout(commands)
-        conversation_layout.addWidget(label("RESPONSE", "section"))
+        conversation_layout.addWidget(label("CONVERSATION", "section"))
         self.response = QPlainTextEdit()
         self.response.setReadOnly(True)
         self.response.setMinimumHeight(108)
-        self.response.setAccessibleName("Current Debug session response")
-        self.response.setPlaceholderText("Room for your next big idea. Responses appear here as your task runs.")
+        self.response.setAccessibleName("Conversation history")
+        self.response.setPlaceholderText("Your conversation will grow here.")
         conversation_layout.addWidget(self.response, 1)
+
+        self.composer = QFrame()
+        self.composer.setObjectName("composer")
+        composer_layout = QVBoxLayout(self.composer)
+        composer_layout.setContentsMargins(12, 8, 12, 10)
+        composer_layout.setSpacing(6)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setObjectName("composerInput")
+        self.prompt.setReadOnly(True)
+        self.prompt.setFixedHeight(76)
+        self.prompt.setAccessibleName("Message draft")
+        self.prompt.setPlaceholderText("Write your next request…")
+        self.prompt.textChanged.connect(self.save_draft)
+        composer_layout.addWidget(self.prompt)
+        commands = QHBoxLayout()
+        commands.setSpacing(12)
+        self.read_only_radio = QRadioButton("Read-only")
+        self.write_radio = QRadioButton("Workspace write")
+        self.read_only_radio.setToolTip("Read project files without granting workspace writes.")
+        self.write_radio.setToolTip("Allow sandboxed project edits; some edits may occur without a separate approval.")
+        self.policy_group = QButtonGroup(self)
+        self.policy_group.addButton(self.read_only_radio)
+        self.policy_group.addButton(self.write_radio)
+        self.read_only_radio.setChecked(True)
+        commands.addWidget(self.read_only_radio)
+        commands.addWidget(self.write_radio)
+        commands.addStretch(1)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.setAccessibleName("Stop current turn")
+        self.stop_button.clicked.connect(lambda: controller.debug.cancel_turn())
+        commands.addWidget(self.stop_button)
+        self.send_button = QPushButton("Send")
+        self.send_button.setObjectName("sendMessage")
+        self.send_button.clicked.connect(self.send)
+        commands.addWidget(self.send_button)
+        composer_layout.addLayout(commands)
+        conversation_layout.addWidget(self.composer)
         layout.addWidget(conversation_panel, 1)
         self.workspace_notice = label("", "badge")
         layout.addWidget(self.workspace_notice)
@@ -208,7 +225,7 @@ class WorkspaceWindow(QMainWindow):
     def select_chat(self, current, previous):
         if current:
             self.controller.select_chat(current.data(Qt.UserRole))
-            self.sandbox_picker.setCurrentIndex(0)
+            self.reset_sandbox()
 
     def assign_slot(self):
         service = self.controller
@@ -253,8 +270,14 @@ class WorkspaceWindow(QMainWindow):
         if not self._rendering:
             self.controller.save_draft(self.prompt.toPlainText())
 
+    def selected_sandbox(self):
+        return 'workspace-write' if self.write_radio.isChecked() else 'read-only'
+
+    def reset_sandbox(self):
+        self.read_only_radio.setChecked(True)
+
     def send(self):
-        self.controller.submit_chat(self.prompt.toPlainText(), self.sandbox_picker.currentData())
+        self.controller.submit_chat(self.prompt.toPlainText(), self.selected_sandbox())
 
     def refresh_sidebar(self):
         service = self.controller
@@ -308,7 +331,8 @@ class WorkspaceWindow(QMainWindow):
         assigned = bool(chat and chat['id'] in service.history.slots().values())
         self.send_button.setEnabled(editable and assigned and not service.busy and not service.debug._session_locked)
         self.stop_button.setEnabled(service.busy)
-        self.sandbox_picker.setEnabled(editable and not service.busy)
+        self.read_only_radio.setEnabled(editable and not service.busy)
+        self.write_radio.setEnabled(editable and not service.busy)
         notice = service.history_error or service.workspace_error
         if chat:
             notice = notice or chat['readonly_reason'] or ('Archived chat. Restore it to continue.' if chat['archived'] else '')
@@ -325,12 +349,16 @@ class WorkspaceWindow(QMainWindow):
             if entries and service._active_turn and service._active_turn[0] == chat['id']:
                 entries[-1]['output'] = session.output
             output = '\n\n'.join(f"You\n{t['prompt']}\n\nAssistant\n{t['output']}\n\n[{t['state']}] {t['outcome']}" for t in entries)
+        switched_chat = getattr(self, '_rendered_chat_id', object()) != service.chat_id
+        self._rendered_chat_id = service.chat_id
         self._rendering = True
         for widget, text in ((self.prompt, draft), (self.response, output)):
-            if widget.toPlainText() != text:
-                widget.setPlainText(text)
+            if widget.toPlainText() != text or (widget is self.response and switched_chat):
                 bar = widget.verticalScrollBar()
-                bar.setValue(bar.maximum())
+                old_position = bar.value()
+                follow = switched_chat or old_position >= bar.maximum() - 2
+                widget.setPlainText(text)
+                bar.setValue(bar.maximum() if follow else old_position)
         self._rendering = False
         link = service.keybow_server
         pi = "connected" if link.connected else "listening" if link.running else "disabled"

@@ -72,7 +72,7 @@ class DurableWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.service.session.phase, Phase.IDLE)
         self.assertIsNone(self.service.real_backend.transport)
         self.assertFalse(self.service.keybow_server.running)
-        self.assertEqual(self.service.workspace.sandbox_picker.currentData(), 'read-only')
+        self.assertEqual(self.service.workspace.selected_sandbox(), 'read-only')
 
     def test_four_assignments_and_selected_identity_do_not_follow_search_indices(self):
         ids = []
@@ -191,9 +191,9 @@ class DurableWorkspaceTests(unittest.TestCase):
         for slot in range(1,5):
             ids.append(self.create(title=f'Assigned {slot}'))
             self.service.assign_slot(slot)
-        self.service.workspace.sandbox_picker.setCurrentIndex(1)
+        self.service.workspace.write_radio.setChecked(True)
         fifth = self.create(title='Saved but inactive')
-        self.assertEqual(self.service.workspace.sandbox_picker.currentData(), 'read-only')
+        self.assertEqual(self.service.workspace.selected_sandbox(), 'read-only')
         self.assertEqual(list(self.service.history.slots().values()), ids)
         self.assertNotIn(fifth, self.service.history.slots().values())
         self.assertFalse(self.service.submit_chat('Needs explicit assignment'))
@@ -209,6 +209,25 @@ class DurableWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.service.current_chat['draft'], 'Previously saved')
         self.assertEqual(self.service.session.phase, Phase.IDLE)
         self.assertIsNone(self.service.real_backend.transport)
+
+    def test_composer_radio_policy_is_exclusive_and_send_uses_selected_policy(self):
+        self.create('real')
+        self.service.assign_slot(1)
+        workspace = self.service.workspace
+        self.assertTrue(workspace.read_only_radio.isChecked())
+        workspace.write_radio.click()
+        self.assertTrue(workspace.write_radio.isChecked())
+        self.assertFalse(workspace.read_only_radio.isChecked())
+        workspace.prompt.setPlainText('Explain this project')
+        workspace.send_button.click()
+        self.assertEqual(self.service.real_backend.sandbox, 'workspace-write')
+        self.assertEqual(self.service.session.prompt, 'Explain this project')
+        self.assertFalse(workspace.write_radio.isEnabled())
+        self.assertFalse(workspace.read_only_radio.isEnabled())
+        self.window.cancel_turn()
+        self.create('real', title='Another chat')
+        self.assertTrue(workspace.read_only_radio.isChecked())
+        self.assertFalse(workspace.write_radio.isChecked())
 
     def test_archive_delete_and_reassignment_require_no_running_work(self):
         first = self.create(title='First')
