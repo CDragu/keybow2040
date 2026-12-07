@@ -236,6 +236,9 @@ class QuickCommandTests(unittest.TestCase):
         self.assertLessEqual(self.d.x()+self.d.width(),-160)
         self.assertGreaterEqual(self.d.y(),30)
         self.assertLessEqual(self.d.y()+self.d.height(),350)
+        self.assertGreater(self.d.context.y(),self.d.write.y())
+        for control in (self.d.read_only,self.d.write,self.d.context,self.d.send):
+            self.assertTrue(self.d.rect().contains(control.geometry()))
         self.assertTrue(self.q.open_settings())
         self.assertTrue(self.q.settings_dialog.isVisible())
 

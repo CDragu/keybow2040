@@ -32,7 +32,7 @@ QComboBox, QLineEdit, QListWidget {
 }
 QListWidget::item { padding: 7px 3px; }
 QListWidget::item:selected { background: #d7eee8; color: #153d49; border-radius: 8px; }
-QPlainTextEdit {
+QPlainTextEdit, QTextBrowser {
     color: #193f4b; placeholder-text-color: #53717a;
     background: #f7fcfd; border: 1px solid #c5dee3;
     border-radius: 18px; padding: 12px; selection-background-color: #b9e5e1;
@@ -66,6 +66,10 @@ QScrollBar:vertical { background: transparent; width: 10px; margin: 5px 0; }
 QScrollBar::handle:vertical { background: #a3c9d0; border-radius: 5px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QTabWidget::pane { border: 1px solid #c5dee3; border-radius: 12px; background: #f7fcfd; }
+QTabBar::tab { padding: 8px 14px; background: #e4f3f7; color: #204d59; }
+QTabBar::tab:selected { background: #c5e8dc; }
+QTreeWidget { background: #f7fcfd; border: 1px solid #c5dee3; border-radius: 12px; }
 """
 
 

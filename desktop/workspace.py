@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from desktop.core import Phase
 from desktop.workspace_theme import AeroBackground, SpringMark, STYLE, readable_font
 from keybow_net.effects import workspace_frame, WORKSPACE_SLOT_KEYS
+from desktop.chat_view import ChatView
 
 
 def label(text, name=None):
@@ -170,8 +171,16 @@ class WorkspaceWindow(QMainWindow):
         layout.addWidget(self.review_notice)
 
         conversation_panel, conversation_layout = panel()
-        conversation_layout.addWidget(label("CONVERSATION", "section"))
-        self.response = QPlainTextEdit()
+        conversation_header = QHBoxLayout()
+        conversation_header.addWidget(label('CONVERSATION','section'),1)
+        self.context_button = QPushButton('Context…')
+        self.context_button.clicked.connect(controller.rich.open_context)
+        self.activity_button = QPushButton('Activity & diff…')
+        self.activity_button.clicked.connect(controller.rich.open_activity)
+        conversation_header.addWidget(self.context_button)
+        conversation_header.addWidget(self.activity_button)
+        conversation_layout.addLayout(conversation_header)
+        self.response = ChatView()
         self.response.setReadOnly(True)
         self.response.setMinimumHeight(108)
         self.response.setAccessibleName("Conversation history")
@@ -301,7 +310,7 @@ class WorkspaceWindow(QMainWindow):
         self.read_only_radio.setChecked(True)
 
     def message_target(self):
-        return (self.controller.session.identity, self.prompt.toPlainText(), self.selected_sandbox())
+        return (self.controller.session.identity, self.prompt.toPlainText(), self.selected_sandbox(), self.controller.attachment_signature())
 
     def capture_message(self):
         self._pressed_message = self.message_target()
@@ -311,7 +320,7 @@ class WorkspaceWindow(QMainWindow):
         if captured is not None and captured != self.message_target():
             self.controller._workspace_failure('The chat or draft changed. Review it and press Send again.')
             return
-        self.controller.submit_chat(self.prompt.toPlainText(), self.selected_sandbox())
+        self.controller.submit_chat(self.prompt.toPlainText(), self.selected_sandbox(), self.controller.attachment_signature())
 
     def refresh_sidebar(self):
         service = self.controller
@@ -376,6 +385,10 @@ class WorkspaceWindow(QMainWindow):
         if service.dictation.active:
             self.send_button.setEnabled(False)
         self.voice_status.setText(service.dictation.message)
+        count = len(service.attachment_signature())
+        self.context_button.setText(f'Context · {count}…' if count else 'Context…')
+        self.context_button.setEnabled(editable and not service.busy and not service.dictation.active)
+        self.activity_button.setEnabled(bool(chat))
         self.stop_button.setEnabled(service.busy)
         self.read_only_radio.setEnabled(editable and not service.busy)
         self.write_radio.setEnabled(editable and not service.busy)
@@ -400,22 +413,19 @@ class WorkspaceWindow(QMainWindow):
             'Approval pending for this chat. Open Review selected request before deciding.' if session.phase == Phase.APPROVAL
             else f'{service.pending_count} other chat(s) need review. Select their slot, then open its review.')
         draft = chat['draft'] if chat else session.prompt
-        output = session.output
+        entries = []
         if chat:
             entries = service.history.turns(chat['id'])
             if entries and service._active_turn and service._active_turn[0] == chat['id']:
                 entries[-1]['output'] = session.output
-            output = '\n\n'.join(f"You\n{t['prompt']}\n\nAssistant\n{t['output']}\n\n[{t['state']}] {t['outcome']}" for t in entries)
+            for turn in entries:
+                turn['attachments'] = service.history.attachment_rows(chat['id'],turn['id'])
         switched_chat = getattr(self, '_rendered_chat_id', object()) != service.chat_id
         self._rendered_chat_id = service.chat_id
         self._rendering = True
-        for widget, text in ((self.prompt, draft), (self.response, output)):
-            if widget.toPlainText() != text or (widget is self.response and switched_chat):
-                bar = widget.verticalScrollBar()
-                old_position = bar.value()
-                follow = switched_chat or old_position >= bar.maximum() - 2
-                widget.setPlainText(text)
-                bar.setValue(bar.maximum() if follow else old_position)
+        if self.prompt.toPlainText() != draft:
+            self.prompt.setPlainText(draft)
+        self.response.render_chat(entries,key=service.chat_id,fallback=session.output,switched=switched_chat)
         self._rendering = False
         link = service.keybow_server
         pi = "connected" if link.connected else "listening" if link.running else "disabled"

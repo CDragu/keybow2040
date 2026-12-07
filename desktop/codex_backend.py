@@ -220,6 +220,9 @@ class CodexBackend:
         self._resuming = False
         self.resume_target = None
         self.resume_error = ""
+        self.attachment_inputs = []
+        self.agent_texts = {}
+        self.agent_done = set()
 
     def restore_thread(self, thread_id):
         """Bind the next turn to a durable thread. Never fall back to thread/start."""
@@ -237,7 +240,14 @@ class CodexBackend:
         else:
             self._start_thread(project)
 
-    def start(self, prompt, sandbox="read-only"):
+    def start(self, prompt, sandbox="read-only", attachment_inputs=None):
+        from desktop.attachments import validate_wire
+        try:
+            inputs = validate_wire(attachment_inputs or [])
+        except (ValueError,TypeError) as exc:
+            self.last_error = str(exc)
+            self.session._emit(self.last_error)
+            return False
         if self.resume_error:
             self.session._emit(self.resume_error)
             return False
@@ -254,6 +264,7 @@ class CodexBackend:
             return False
         if not self.session.start(prompt, source="codex"):
             return False
+        self.attachment_inputs = inputs
         self.sandbox = sandbox
         self.turn_id = None
         self.turn_confirmed = False
@@ -261,6 +272,8 @@ class CodexBackend:
         self.active_approval = None
         self.pending_early.clear()
         self.items.clear()
+        self.agent_texts.clear()
+        self.agent_done.clear()
         self.seen_request_ids.clear()
         self.last_error = ""
         try:
@@ -304,7 +317,7 @@ class CodexBackend:
         self.inflight = True
         self._send("turn/start", {
             "threadId": self.thread_id,
-            "input": [{"type": "text", "text": self.session.prompt}],
+            "input": [{"type": "text", "text": self.session.prompt}] + self.attachment_inputs,
             "cwd": str(Path(self.session.project).resolve()),
             "approvalPolicy": "on-request",
             "sandboxPolicy": {"type": "readOnly"} if self.sandbox == "read-only"
@@ -453,6 +466,10 @@ class CodexBackend:
             return
         if self.session.phase not in (Phase.WORKING, Phase.APPROVAL):
             return
+        if method == 'turn/diff/updated':
+            if turn_id == self.turn_id and self.inflight:
+                self.session.set_diff(params.get('diff'))
+            return
         if (method.startswith("item/") and
                 (not self.turn_id or turn_id != self.turn_id)):
             return
@@ -460,16 +477,47 @@ class CodexBackend:
             item = params.get("item") or {}
             if item.get("id"):
                 self.items[item["id"]] = item
+            kind = item.get('type')
+            if item.get('id') and kind in ('commandExecution','fileChange'):
+                status = item.get('status','inProgress' if method == 'item/started' else 'completed')
+                if kind == 'commandExecution':
+                    command = _text(item.get('command'))
+                    detail = f"Command: {command}\nDirectory: {_text(item.get('cwd'))}"
+                    if item.get('exitCode') is not None:
+                        detail += f"\nExit code: {item['exitCode']}"
+                    output = _text(item.get('aggregatedOutput'))
+                    if output:
+                        detail += f"\nReported output:\n{output}"
+                    summary = command or 'Command details unavailable'
+                else:
+                    changes = item.get('changes')
+                    changes = changes[:30] if isinstance(changes,list) else []
+                    detail = '\n'.join(str(c.get('path',''))[:500] for c in changes if isinstance(c,dict))
+                    summary = f'{len(changes)} reported file change(s)'
+                    if not self.session.diff:
+                        self.session.set_diff('\n\n'.join(str(c.get('diff',''))[:20000] for c in changes if isinstance(c,dict)))
+                self.session.activity(item['id'],kind,status,summary,detail)
             if method == "item/completed" and item.get("type") == "agentMessage":
                 final = item.get("text") or ""
-                if final and not self.session.output.strip():
+                item_id = item.get('id')
+                if final and isinstance(item_id,str):
+                    self.agent_texts[item_id] = final
+                    self.agent_done.add(item_id)
+                    self.session.replace_output('\n\n'.join(self.agent_texts.values()))
+                elif final and not self.session.output.strip():
                     self.session.append_output(final)
             if method == "item/started" and item.get("type") in ("commandExecution", "fileChange"):
                 self.session._emit(f"Codex item: {item['type']} ({item.get('status', 'working')})")
         if method == "item/agentMessage/delta":
             delta = params.get("delta")
             if isinstance(delta, str):
-                self.session.append_output(delta)
+                item_id = params.get('itemId')
+                if isinstance(item_id,str):
+                    if item_id not in self.agent_done:
+                        self.agent_texts[item_id] = self.agent_texts.get(item_id,'') + delta
+                        self.session.replace_output('\n\n'.join(self.agent_texts.values()))
+                else:
+                    self.session.append_output(delta)
 
     def _server_request(self, msg):
         rpc_id = msg.get("id")
@@ -680,6 +728,7 @@ class CodexBackend:
 
     def close(self):
         self._resuming = False
+        self.attachment_inputs = []
         self._invalidate("server closed")
         if self.transport:
             self.transport.close()

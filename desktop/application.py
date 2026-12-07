@@ -77,6 +77,8 @@ class ApplicationController(QObject, WorkspaceSessions):
         self.quick = QuickCommand(self)
         from desktop.dictation import DictationService
         self.dictation = DictationService(self)
+        from desktop.rich_context import RichContext
+        self.rich = RichContext(self)
         # These callbacks deliberately use current service references, including
         # injected test transports, rather than capturing a replaced service.
         for interval, callback in (
@@ -215,6 +217,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.closed:
             return
         self.closed = True
+        self.rich.close()
         self.dictation.close()
         self.quick.close()
         self.workspace_input.reset(self.debug._physical_held, hide_review=True)
