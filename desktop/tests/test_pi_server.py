@@ -71,6 +71,36 @@ class PiLinkSocketTests(unittest.TestCase):
             (0, False, None), (1, False, None)])
         self.assertTrue(all(e[1] == self.epoch for e in edges))
 
+    def test_capability_snapshot_and_fixed_review_token_through_actual_bridge(self):
+        from pi.bridge import PiBridge
+        from pi.service import MockHardware
+        snapshot = wait_for(self.server.events,'snapshot')
+        self.assertIn('approval_keys_v2',snapshot[3])
+        hw = MockHardware()
+        bridge = PiBridge(hw,self.client)
+        self.client.events.put(('connected',self.client_epoch))
+        bridge.tick()
+        self.server.publish('approval',arm='fixed-review',approval_keys=[7,8])
+        state = None
+        for _ in range(20):
+            event = wait_for(self.client.events,'state')
+            if event[2].get('arm') == 'fixed-review':
+                state = event
+                break
+        self.assertIsNotNone(state)
+        self.client.events.put(state)
+        bridge.tick()
+        time.sleep(.035)  # strictly after the Pi arm tick, including Windows coarse clocks
+        hw.emit(7,True)
+        bridge.tick()
+        edge = wait_for(self.server.events,'key')
+        self.assertEqual(edge[2:5],(7,True,'fixed-review'))
+        hw.emit(0,True)
+        bridge.tick()
+        edge = wait_for(self.server.events,'key')
+        self.assertEqual(edge[2:5],(0,True,None))
+        hw.close()
+
     def test_state_update_and_disconnect(self):
         self.server.publish("working", cue="accepted", cue_id=8)
         while True:
@@ -82,6 +112,29 @@ class PiLinkSocketTests(unittest.TestCase):
         event = wait_for(self.client.events, "disconnected", 5)
         self.assertEqual(event[1], self.client_epoch)
         self.assertFalse(self.client.connected)
+
+
+class BridgeCompatibilityTests(unittest.TestCase):
+    def test_legacy_snapshot_is_supported_without_fixed_approval_capability(self):
+        server = KeybowServer()
+        class Channel:
+            def send(self,*args): pass
+            def read(self,*args): return ('snapshot',{'held':[7]})
+            def expired(self):
+                server._stop.set()
+                return False
+        server._serve(Channel(),1)
+        event = server.events.get_nowait()
+        self.assertEqual(event,('snapshot',1,[7],frozenset()))
+
+    def test_state_extension_is_optional_and_bounded(self):
+        server = KeybowServer()
+        server.publish('approval',arm='review',approval_keys=[7,8])
+        self.assertEqual(server._state['approval_keys'],[7,8])
+        with self.assertRaises(ValueError):
+            server.publish('approval',arm='review',approval_keys=[4,5])
+        server.publish('approval',arm='legacy')
+        self.assertNotIn('approval_keys',server._state)
 
 
 if __name__ == "__main__":

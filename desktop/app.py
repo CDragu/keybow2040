@@ -768,6 +768,8 @@ class MainWindow(QMainWindow):
     def toggle_pi_link(self):
         if self.keybow_server.running:
             self.keybow_server.close()
+            self.controller.workspace_input.capabilities = frozenset()
+            self.controller.workspace_input.reset(hide_review=True)
             self._physical_epoch = 0
             self._physical_snapshot = False
             self._physical_held.clear()
@@ -807,6 +809,8 @@ class MainWindow(QMainWindow):
                 self._physical_arm = None
                 self._physical_arm_identity = None
                 self._update_visual_holds()
+                self.controller.workspace_input.capabilities = frozenset()
+                self.controller.workspace_input.reset(self._physical_held)
                 self._cue_event("connected")
             elif kind == "disconnected" and event[1] == self._physical_epoch:
                 self._physical_epoch = 0
@@ -817,11 +821,15 @@ class MainWindow(QMainWindow):
                 self._physical_arm = None
                 self._physical_arm_identity = None
                 self._update_visual_holds()
+                self.controller.workspace_input.capabilities = frozenset()
+                self.controller.workspace_input.reset(self._physical_held)
             elif kind == "error":
                 self._last_link_error = event[1]
             elif kind == "snapshot" and event[1] == self._physical_epoch:
                 self._physical_held = set(event[2])
                 self._physical_snapshot = True
+                self.controller.workspace_input.capabilities = frozenset(event[3]) if len(event) > 3 else frozenset()
+                self.controller.workspace_input.reset(self._physical_held)
                 self._pending_physical = None
                 self._update_visual_holds()
             elif kind == "key" and self._physical_snapshot and event[1] == self._physical_epoch:
@@ -834,6 +842,11 @@ class MainWindow(QMainWindow):
                 else:
                     self._physical_held.discard(index)
                 self._update_visual_holds()
+                if self.controller.interface == 'workspace':
+                    self.controller.workspace_input.observe_context()
+                    if not self.controller._routing_suspended and (received or not pressed):
+                        self.controller.workspace_input.router.edge(index, pressed, arm, received[0] if received else None)
+                    continue
                 if not pressed:
                     self.controller._blocked_keys.discard(index)
                     if (index in (0, 1, 2) and self._ambiguous_chord
@@ -868,11 +881,16 @@ class MainWindow(QMainWindow):
                     self.press_virtual(index, source="Pi")
                 elif index in SPOTIFY_KEYS and fresh and self._live_pi() and not self._session_locked:
                     self.press_virtual(index, source="Pi")
-        if self.keybow_server.events.empty():
+        if self.controller.interface == 'workspace':
+            if self.keybow_server.events.empty():
+                self.controller.workspace_input.tick()
+            else:
+                self.controller.workspace_input.reset(self._physical_held)
+        if self.keybow_server.events.empty() and self.controller.interface == 'debug':
             self._commit_physical_pending()
         elif self._pending_physical is not None:
             self._pending_physical = None
-        if self._shown_key and self.session.presented and not self._review_visible():
+        if self.controller.interface == "debug" and self._shown_key and self.session.presented and not self._review_visible():
             self._forget_presentation()
         self._sync_link()
         if hasattr(self, "device_status"):
@@ -912,6 +930,11 @@ class MainWindow(QMainWindow):
         self.approve(APPROVAL_KEYS[index], identity[:2], source="Pi", input_guard=still_armed)
 
     def _sync_link(self):
+        if self.controller.interface == 'workspace' and hasattr(self.controller, 'workspace_input'):
+            self._pending_physical = None
+            self._physical_arm = self._physical_arm_identity = None
+            self.controller.workspace_input.sync_link()
+            return
         if not self.keybow_server.running:
             return
         # Hardware approval is only armed after a foreground review card is
@@ -987,7 +1010,15 @@ def main():
         # Exercise both packaged views and shared lifecycle without external I/O.
         controller.show_debug()
         controller.show_workspace()
-        QTimer.singleShot(0, app.quit)
+        controller.backend.start('Offline installed-package review smoke', 'command')
+        controller.backend.advance()
+        controller.workspace_input.review.open()
+        def finish_smoke():
+            # A simulated pending review must not trigger the interactive
+            # active-task quit confirmation during an unattended package check.
+            controller.shutdown()
+            app.quit()
+        QTimer.singleShot(0, finish_smoke)
     try:
         return app.exec()
     finally:

@@ -167,3 +167,45 @@ actual Pi hardware and Windows network still need to be tested.
 
 **Hardware target:** original 12-key Pi Zero WH Keybow, not the different
 16-key RP2040 Keybow 2040.
+
+
+## W4 optional fixed-approval-key bridge update
+
+Keep the working SD image and existing pairing files. W4 desktop works with the
+old bridge: fixed navigation/Ask/Stop and all Debug controls remain available,
+while Workspace approvals use the review window's buttons. Old bridge code only
+stamps legacy keys 0–2, so the desktop deliberately refuses physical Workspace
+7/8 approvals unless `approval_keys_v2` is advertised after authentication.
+
+For the documented Raspberry Pi OS checkout/systemd installation only, the
+optional source update is:
+
+```bash
+cd ~/keybow2040
+git status --short
+git rev-parse HEAD  # record the known-working source revision for rollback
+sudo systemctl stop "keybow-bridge@$USER.service"
+git pull --ff-only
+sudo systemctl start "keybow-bridge@$USER.service"
+```
+
+Do not force-reset local changes or overwrite pairing/Wi-Fi configuration. If the
+pull fails, restart the prior working service and resolve the checkout separately.
+The relevant runtime updates are `pi/bridge.py` and `keybow_net/effects.py`; no
+new dependencies, unit-file edits or OS changes are required. The updated bridge
+also works with the old desktop. To roll back, stop the service, restore the
+recorded source revision and restart it.
+
+A custom/read-only image without this checkout is **not** updated by these
+commands. Continue using the known image and on-screen approvals until a tested
+runtime update for that image is available; do not reflash it just for W4.
+
+After reconnecting, the desktop footer should show fixed hardware review support.
+Open a request in Workspace, read its exact action, release held keys and test
+Decline (8) before Approve once (7). Keep another chat pending and verify the
+other request is untouched. Test held keys across reconnect, lock/unlock and
+mode switches, plus Spotify in Debug. New bridge state defaults to legacy keys
+when `approval_keys` is omitted; only `[0,1,2]` and `[7,8]` are accepted. The
+optional capability/field travels inside the existing authenticated version-1
+channel. CI validates both legacy snapshots and fixed-key token round trips;
+it does not establish physical acceptance or keycap orientation.

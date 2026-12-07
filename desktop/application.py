@@ -15,6 +15,7 @@ from desktop.core import Phase
 from desktop.sessions import SessionRuntime
 from desktop.history import HistoryStore
 from desktop.workspace_sessions import WorkspaceSessions
+from desktop.workspace_input import WorkspaceInput
 from desktop.pi_server import KeybowServer
 from desktop.settings import DesktopSettings
 from desktop.spotify import SpotifyController
@@ -52,6 +53,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         self.closed = False
         self.tray = None
         self.tray_menu = None
+        self._routing_suspended = False
         self._mapping_since = 0
         self._blocked_keys = set()
         self.history_error = ''
@@ -72,6 +74,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.debug is not None:
             raise RuntimeError("Only one Debug adapter may own the shared services.")
         self.debug = window
+        self.workspace_input = WorkspaceInput(self)
         # These callbacks deliberately use current service references, including
         # injected test transports, rather than capturing a replaced service.
         for interval, callback in (
@@ -98,7 +101,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         self.changed.emit()  # connection/status changes need not emit session events
 
     def physical_allowed(self, index, received):
-        return (self.interface == "debug" and index not in self._blocked_keys
+        return (self.interface == "debug" and not self._routing_suspended and index not in self._blocked_keys
                 # Windows' monotonic clock can return the same tick for an
                 # earlier queued event and this switch. Equality is ambiguous.
                 and (not received or received[0] > self._mapping_since))
@@ -116,16 +119,20 @@ class ApplicationController(QObject, WorkspaceSessions):
             return False
         if interface != self.interface:
             previous_interface = self.interface
+            self._routing_suspended = True
             self.interface = "workspace"  # suppress all actions while draining
             self.debug._forget_presentation()
             self.debug._poll_link()
             if not self.keybow_server.events.empty():
                 self.interface = previous_interface
+                self._routing_suspended = False
                 self.debug.statusBar().showMessage("Pi events are still arriving. Try switching again.")
                 return False
             self._blocked_keys = set(self.debug._physical_held)
             self._mapping_since = time.monotonic()
+            self.workspace_input.reset(self.debug._physical_held, hide_review=True)
             self.interface = interface
+            self._routing_suspended = False
         self.debug._forget_presentation()
         self.changed.emit()
         return True
@@ -190,6 +197,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.closed:
             return
         self.closed = True
+        self.workspace_input.reset(self.debug._physical_held, hide_review=True)
         for runtime in self.all_runtimes():
             if runtime.busy and runtime.active_turn:
                 runtime.dirty = True
@@ -203,6 +211,7 @@ class ApplicationController(QObject, WorkspaceSessions):
             runtime.real.close()
         if self.debug._window_session:
             self.debug._window_session.close()
+        self.workspace_input.review.close()
         self.history.close()
         if self.tray:
             self.tray.hide()

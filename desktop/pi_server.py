@@ -136,7 +136,11 @@ class KeybowServer:
                             any(type(k) is not int or not 0 <= k < 12 for k in keys)
                             or len(set(keys)) != len(keys)):
                         raise ProtocolError("Invalid key snapshot.")
-                    self._emit(("snapshot", epoch, keys))
+                    capabilities = body.get('capabilities', [])
+                    if (not isinstance(capabilities, list) or len(capabilities) > 8 or
+                            any(not isinstance(c, str) or len(c) > 40 for c in capabilities)):
+                        raise ProtocolError('Invalid bridge capabilities.')
+                    self._emit(("snapshot", epoch, keys, frozenset(capabilities)))
                 elif kind == "ping":
                     channel.send("pong")
                 elif kind != "pong":
@@ -144,7 +148,7 @@ class KeybowServer:
             if channel.expired():
                 raise TimeoutError("Pi heartbeat timed out.")
 
-    def publish(self, phase, arm=None, cue=None, cue_id=0):
+    def publish(self, phase, arm=None, cue=None, cue_id=0, approval_keys=None):
         if phase not in ("idle", "working", "approval", "completed",
                          "failed", "cancelled", "offline"):
             raise ValueError("Invalid LED phase.")
@@ -154,9 +158,13 @@ class KeybowServer:
                 "accepted", "declined", "cancelled", "completed", "failed",
                 "connected"):
             raise ValueError("Invalid LED cue.")
+        if approval_keys is not None and (not isinstance(approval_keys, list) or
+                any(type(k) is not int for k in approval_keys) or approval_keys not in ([0,1,2], [7,8])):
+            raise ValueError('Unsupported approval key mapping.')
         with self._lock:
-            self._state = {"phase": phase, "arm": arm,
-                           "cue": cue, "cue_id": cue_id}
+            self._state = {"phase": phase, "arm": arm, "cue": cue, "cue_id": cue_id}
+            if approval_keys is not None:
+                self._state['approval_keys'] = list(approval_keys)
 
     def close(self):
         self._stop.set()

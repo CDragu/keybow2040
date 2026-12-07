@@ -1,0 +1,155 @@
+"""Deterministic gesture/race tests with no Qt or real backend."""
+import unittest
+from desktop.key_router import SlotTarget, WorkspaceKeyRouter
+
+
+class Clock:
+    def __init__(self):
+        self.now = 10.0
+    def __call__(self):
+        return self.now
+    def advance(self, seconds=.04):
+        self.now += seconds
+
+
+class Adapter:
+    def __init__(self):
+        self.live = True
+        self.empty = True
+        self.current = object()
+        self.slots = {1:'a',2:'b',3:'c',4:'d'}
+        self.actions = []
+        self.invalidations = 0
+    def context_valid(self): return self.live
+    def queue_empty(self): return self.empty
+    def slot_target(self, slot): return SlotTarget(slot,self.slots[slot])
+    def slot_valid(self, target): return self.slots[target.slot] == target.conversation_id
+    def runtime_target(self): return self.current
+    def stop_target(self): return self.current
+    def review_target(self, choice, arm): return (self.current,choice,arm) if arm == 'fresh' else None
+    def invalidate_review(self): self.invalidations += 1
+    def dispatch(self, action, target, guard):
+        if guard(): self.actions.append((action,target))
+
+
+class FixedRouterTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.adapter = Adapter()
+        self.router = WorkspaceKeyRouter(self.adapter,self.clock)
+    def edge(self, key, down=True, arm=None, age=0):
+        self.router.edge(key,down,arm,self.clock()-age)
+    def commit(self):
+        self.clock.advance(.12)
+        self.router.tick()
+    def tap(self, key):
+        self.edge(key)
+        self.clock.advance(.03)
+        self.edge(key,False)
+    def test_fixed_slot_mapping_single_double_and_long(self):
+        for key,slot in ((9,1),(10,2),(11,3),(6,4)):
+            self.clock.advance(.4)
+            self.tap(key)
+            self.assertEqual(self.adapter.actions[-1],('select',SlotTarget(slot,self.adapter.slots[slot])))
+        self.tap(6)
+        self.assertEqual(self.adapter.actions[-1][0],'open')
+        self.edge(9)
+        self.clock.advance(.75)
+        self.router.tick()
+        self.assertEqual(self.adapter.actions[-1],('assign',SlotTarget(1,'a')))
+        count = len(self.adapter.actions)
+        self.router.tick()
+        self.edge(9,False)
+        self.assertEqual(len(self.adapter.actions),count)
+    def test_assignment_changes_cannot_retarget_a_held_gesture(self):
+        self.edge(9)
+        self.adapter.slots[1] = 'replacement'
+        self.edge(9,False)
+        self.assertEqual(self.adapter.actions,[])
+    def test_simultaneous_slot_chord_is_inert(self):
+        self.edge(9)
+        self.edge(10)
+        self.clock.advance(.8)
+        self.router.tick()
+        self.edge(9,False)
+        self.edge(10,False)
+        self.assertEqual(self.adapter.actions,[])
+    def test_reserved_keys_do_not_send_create_or_approve(self):
+        self.tap(4)
+        self.tap(5)
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+    def test_review_only_once_and_decline_and_ambiguous_chord_rejected(self):
+        self.edge(7,arm='fresh')
+        self.edge(8,arm='fresh')
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.edge(7,False)
+        self.edge(8,False)
+        self.edge(8,arm='fresh')
+        self.commit()
+        self.assertEqual(self.adapter.actions[-1][1][1],'decline')
+    def test_duplicate_and_stale_edges_do_not_repeat_actions(self):
+        self.edge(0,age=2)
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.edge(0,False)
+        self.edge(0)
+        self.edge(0)
+        self.commit()
+        self.commit()
+        self.assertEqual([a for a,_ in self.adapter.actions],['ask'])
+    def test_stop_and_speak_capture_original_target(self):
+        original = self.adapter.current
+        self.edge(3)
+        self.adapter.current = object()
+        self.commit()
+        self.assertEqual(self.adapter.actions[-1],('stop',original))
+        self.edge(1)
+        spoken = self.adapter.current
+        self.adapter.current = object()
+        self.edge(1,False)
+        self.assertEqual(self.adapter.actions[-1],('speak_stop',spoken))
+    def test_music_suppresses_pending_ai_and_held_actions_do_not_replay(self):
+        self.edge(7,arm='fresh')
+        self.edge(2)
+        self.edge(3)
+        self.edge(0)
+        self.edge(1)
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.edge(2,False)
+        self.edge(3)
+        self.edge(7,arm='fresh')
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.edge(3,False)
+        self.edge(3)
+        self.commit()
+        self.assertEqual(self.adapter.actions[-1][0],'stop')
+    def test_disconnect_reset_cancels_speech_gestures_and_held_modifier_does_not_arm(self):
+        self.edge(1)
+        self.router.reset([1,2,7])
+        self.assertEqual(self.adapter.actions[-1][0],'speak_cancel')
+        count = len(self.adapter.actions)
+        self.clock.advance(.04)
+        self.edge(3)
+        self.commit()
+        self.assertEqual(len(self.adapter.actions),count)
+        self.assertFalse(self.router.music)
+        self.assertTrue(self.router.suppressed)
+    def test_backlog_lock_and_epoch_change_cancel_delayed_decisions(self):
+        self.edge(7,arm='fresh')
+        self.adapter.empty = False
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.adapter.empty = True
+        self.edge(7,False)
+        self.edge(7,arm='fresh')
+        self.router.reset([7])
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.adapter.live = False
+        self.edge(3)
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
