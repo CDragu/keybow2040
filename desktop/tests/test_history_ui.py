@@ -99,7 +99,10 @@ class DurableWorkspaceTests(unittest.TestCase):
         self.service.assign_slot(2)
         self.service.select_chat(first)
         self.assertTrue(self.service.submit_chat('Success'))
-        self.assertFalse(self.service.select_chat(second))
+        running = self.service.current_runtime
+        self.assertTrue(self.service.select_chat(second))
+        self.assertEqual(running.session.phase, Phase.WORKING)
+        self.assertTrue(self.service.select_chat(first))
         self.assertFalse(self.service.assign_slot(2, replace=True))
         self.assertFalse(self.service.delete_current_chat())
         self.assertFalse(self.service.update_current_chat(archived=1))

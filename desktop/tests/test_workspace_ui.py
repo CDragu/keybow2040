@@ -52,7 +52,7 @@ class WorkspaceUiTests(unittest.TestCase):
                      self.service.spotify, tuple(self.service.timers))
         with patch.object(self.link, "close") as close, patch(
                 "desktop.application.KeybowServer") as server, patch(
-                "desktop.application.CodexBackend") as backend:
+                "desktop.sessions.CodexBackend") as backend:
             for _ in range(3):
                 self.assertTrue(self.service.show_workspace())
                 self.app.processEvents()

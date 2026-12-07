@@ -53,7 +53,7 @@ class SimulatedCodex:
 
     def _command_request(self):
         return self.session.request_approval(ApprovalRequest(
-            request_id=f"demo-{self.session.run_id}-command",
+            request_id=f"demo-{self.session.identity}-{self.session.run_id}-command",
             kind="Command execution",
             description="Run the project's unit tests (preview only).",
             command="python -m unittest discover -s tests -v",
@@ -64,7 +64,7 @@ class SimulatedCodex:
 
     def _file_request(self):
         return self.session.request_approval(ApprovalRequest(
-            request_id=f"demo-{self.session.run_id}-file",
+            request_id=f"demo-{self.session.identity}-{self.session.run_id}-file",
             kind="File changes",
             description="Modify src/parser.py and tests/test_parser.py (preview only).",
             cwd=self.session.project,

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
+from uuid import uuid4
 
 from desktop.spotify import SPOTIFY_KEYS
 
@@ -45,7 +46,8 @@ APPROVAL_CHOICES = {"once", "session", "decline"}
 class SessionController:
     """Owns UI state and rejects stale, hidden, or invalid approvals."""
 
-    def __init__(self, project: Optional[str] = None):
+    def __init__(self, project: Optional[str] = None, *, identity=None):
+        self.identity = identity or uuid4().hex
         self.project = project or str(Path.cwd())
         self.phase = Phase.IDLE
         self.prompt = ""

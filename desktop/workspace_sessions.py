@@ -1,17 +1,68 @@
-"""W2 durable-chat adapter for the shared single session; W3 adds concurrency."""
+"""W3 four-slot session manager; GUI selection never routes backend events."""
 from pathlib import Path
 import sqlite3
+import time
 
 from desktop.core import Phase, TERMINAL
+from desktop.sessions import SessionRuntime, TurnTarget, workspace_scope
 
 
 class WorkspaceSessions:
-    """ApplicationController mixin; selection cannot change an active turn target."""
+    @property
+    def current_runtime(self):
+        return self.runtimes[self.chat_id] if self.chat_id else self.default_runtime
+
+    @property
+    def session(self):
+        return self.current_runtime.session
+
+    @property
+    def backend(self):
+        return self.current_runtime.simulator
+
+    @property
+    def real_backend(self):
+        return self.current_runtime.real
+
+    @property
+    def mode(self):
+        return self.current_runtime.mode
+
+    @mode.setter
+    def mode(self, value):
+        self.current_runtime.mode = value
+
+    @property
+    def _active_turn(self):
+        return self.current_runtime.active_turn
 
     @property
     def busy(self):
-        return (self.session.phase in (Phase.WORKING, Phase.APPROVAL)
-                or self.real_backend.inflight or bool(self.real_backend.callbacks))
+        """Selected chat only. Use any_busy for shared lifecycle decisions."""
+        return self.current_runtime.busy
+
+    def all_runtimes(self):
+        return (self.default_runtime, *tuple(self.runtimes.values()))
+
+    @property
+    def active_count(self):
+        return sum(runtime.busy for runtime in self.all_runtimes())
+
+    @property
+    def any_busy(self):
+        return any(runtime.busy for runtime in self.all_runtimes())
+
+    @property
+    def pending_count(self):
+        return sum(runtime.session.phase == Phase.APPROVAL for runtime in self.all_runtimes())
+
+    def runtime_busy(self, identity):
+        runtime = self.runtimes.get(identity)
+        return bool(runtime and runtime.busy)
+
+    def chat_status(self, identity):
+        runtime = self.runtimes.get(identity)
+        return runtime.session.phase.value if runtime else 'Saved'
 
     @property
     def current_chat(self):
@@ -24,16 +75,44 @@ class WorkspaceSessions:
         self.changed.emit()
         return False
 
-    def _can_change_chat(self):
-        if self.busy or (self.debug and self.debug._virtual_held):
-            return self._workspace_failure("Finish or stop the current turn and release held keys before changing chats.")
-        if self.history_error:
-            return self._workspace_failure(self.history_error)
+    def _can_select_chat(self):
+        if self.closed:
+            return False
+        if self.debug and self.debug._virtual_held:
+            return self._workspace_failure('Release held virtual keys before changing chats.')
+        if self.default_runtime.busy:
+            return self._workspace_failure('Finish or stop the unsaved Debug session before choosing saved chats.')
         return True
 
-    def create_chat(self, directory, title, backend="real"):
-        if not self._can_change_chat():
+    def _can_change_chat(self):
+        if not self._can_select_chat():
             return False
+        if self.history_error:
+            return self._workspace_failure(self.history_error)
+        if self.busy:
+            return self._workspace_failure('Finish or stop this chat before reassigning, archiving or deleting it.')
+        return True
+
+    def _fence_selection(self):
+        """Disarm the old review; queued/held legacy keys cannot target a new chat."""
+        previous = self.interface
+        self.interface = 'workspace'
+        self.debug._forget_presentation()
+        self.debug._poll_link()
+        self.interface = previous
+        if not self.keybow_server.events.empty():
+            return self._workspace_failure('Pi events are still arriving. Try selecting again.')
+        self._blocked_keys = set(self.debug._physical_held)
+        self._mapping_since = time.monotonic()
+        self.debug._shown_key = None
+        self.debug._pressed_approvals.clear()
+        return True
+
+    def create_chat(self, directory, title, backend='real'):
+        if not self._can_select_chat():
+            return False
+        if self.history_error:
+            return self._workspace_failure(self.history_error)
         try:
             project = self.history.project(directory)
             identity = self.history.create_chat(project['id'], title, backend)
@@ -44,47 +123,56 @@ class WorkspaceSessions:
             return self._workspace_failure(exc)
 
     def select_chat(self, identity):
-        if not self._can_change_chat():
+        if not self._can_select_chat():
             return False
+        if self.history_error and identity not in self.runtimes:
+            return self._workspace_failure(self.history_error)
         try:
             chat = self.history.chat(identity)
+            if not self._fence_selection():
+                return False
             self.flush_history()
-            self.real_backend.close()
-            self.real_backend.restore_thread(chat['thread_id'] if chat['backend'] == 'real' else None)
-            self.debug._forget_presentation()
-            self._active_turn = None
-            self._saved_thread_id = chat['thread_id']
+            previous_runtime = self.current_runtime
+            if not previous_runtime.busy:
+                previous_runtime.real.close()
+            if identity not in self.runtimes:
+                command = ([self.settings.codex_path, 'app-server'] if self.settings.codex_path
+                           else previous_runtime.real.command)
+                runtime = SessionRuntime(identity, chat['directory'], chat['backend'],
+                    audit=self.audit, command=command, process_factory=previous_runtime.real.process_factory)
+                runtime.real.set_session_locked(self.debug._session_locked)
+                runtime.real.restore_thread(chat['thread_id'] if chat['backend'] == 'real' else None)
+                runtime.saved_thread_id = chat['thread_id']
+                runtime.session.subscribe(lambda r=runtime: self._runtime_changed(r))
+                self.runtimes[identity] = runtime
+                turns = self.history.turns(identity)
+                if turns and chat['backend'] == 'real' and not chat['thread_id'] and not chat['readonly_reason']:
+                    self.history.update_chat(identity, readonly_reason=
+                        'No durable Codex thread was saved. History is read-only; create a new chat.')
+                if turns:
+                    runtime.session.prompt = turns[-1]['prompt']
+                    runtime.session.output = turns[-1]['output']
+                    runtime.session.outcome = turns[-1]['outcome']
             self.chat_id = identity
+            self.session.presented = None
             for slot, assigned in self.history.slots().items():
                 if assigned == identity:
                     self.selected_slot = slot
-                    self.history.set_preference('selected_slot', slot)
+                    if not self.history_error:
+                        self.history.set_preference('selected_slot', slot)
             if self.workspace:
                 self.workspace.reset_sandbox()
-            self.mode = chat['backend']
-            self.session.project = chat['directory']
-            self.session.phase = Phase.IDLE
-            self.session.prompt = ''
-            self.session.request = None
-            self.session.presented = None
-            self.session.output = ''
-            self.session.outcome = ''
-            turns = self.history.turns(identity)
-            if turns and chat['backend'] == 'real' and not chat['thread_id'] and not chat['readonly_reason']:
-                reason = 'No durable Codex thread was saved. History is read-only; create a new chat.'
-                self.history.update_chat(identity, readonly_reason=reason)
-            if turns:
-                self.session.prompt = turns[-1]['prompt']
-                self.session.output = turns[-1]['output']
-                self.session.outcome = turns[-1]['outcome']
-            self.history.set_preference('selected_chat', identity)
+            if not self.history_error:
+                self.history.set_preference('selected_chat', identity)
             self.debug.mode_picker.blockSignals(True)
             self.debug.mode_picker.setCurrentIndex(self.debug.mode_picker.findData(self.mode))
             self.debug.mode_picker.blockSignals(False)
-            self.debug.sandbox_picker.setCurrentIndex(0)  # selection/startup always read-only
+            self.debug.sandbox_picker.setCurrentIndex(0)
             self.debug.prompt_edit.blockSignals(True)
             self.debug.prompt_edit.setPlainText(chat['draft'])
             self.debug.prompt_edit.blockSignals(False)
+            self.debug.history.clear()
+            self.debug._last_history_count = 0
             self.debug.setWindowTitle(f"Keybow Codex • Debug • {chat['title']}")
             self.debug.statusBar().showMessage(f"Debug Mode · Chat: {chat['title']} · Legacy physical mapping")
             self.workspace_error = ''
@@ -99,8 +187,10 @@ class WorkspaceSessions:
             return False
         try:
             previous = self.history.slots().get(slot)
+            if self.runtime_busy(previous):
+                return self._workspace_failure('This slot is running or awaiting approval. Stop or resolve it before reassignment.')
             if previous and previous != self.chat_id and not replace:
-                return self._workspace_failure("This slot already has a chat. Confirm reassignment first.")
+                return self._workspace_failure('This slot already has a chat. Confirm reassignment first.')
             self.history.assign(slot, self.chat_id)
             self.selected_slot = slot
             self.history.set_preference('selected_slot', slot)
@@ -112,47 +202,58 @@ class WorkspaceSessions:
             return self._workspace_failure(exc)
 
     def select_slot(self, slot):
-        if not self._can_change_chat():
-            return False
-        if slot not in (1, 2, 3, 4):
+        if not self._can_select_chat() or slot not in (1,2,3,4):
             return False
         identity = self.history.slots()[slot]
         self.selected_slot = slot
-        self.history.set_preference('selected_slot', slot)
+        if not self.history_error:
+            self.history.set_preference('selected_slot', slot)
         if identity:
             return self.select_chat(identity)
         self.changed.emit()
-        return self._workspace_failure("This slot is empty. Choose a saved chat, then Assign to slot.")
+        return self._workspace_failure('This slot is empty. Choose a saved chat, then Assign to slot.')
 
     def save_draft(self, text):
         if not self.chat_id or self.history_error:
             return
         try:
-            chat = self.current_chat
-            if text != chat['draft']:
+            if text != self.current_chat['draft']:
                 self.history.update_chat(self.chat_id, draft=text)
                 self.history_revision += 1
         except sqlite3.Error as exc:
-            self.history_error = f"Could not save history: {exc}. New turns are disabled."
+            self.history_error = f'Could not save history: {exc}. New turns are disabled.'
             self._workspace_failure(self.history_error)
 
-    def submit_chat(self, prompt, sandbox="read-only"):
+    def submit_chat(self, prompt, sandbox='read-only'):
         if not self.chat_id or self.history_error:
-            return self._workspace_failure(self.history_error or "Create or select a chat first.")
+            return self._workspace_failure(self.history_error or 'Create or select a chat first.')
         if self.busy or self.debug._session_locked:
-            return self._workspace_failure("The current task is busy or Windows is locked.")
+            return self._workspace_failure('This chat is busy or Windows is locked.')
+        if self.active_count >= 4:
+            return self._workspace_failure('Four turns are already active. Finish or stop one before starting another.')
+        if self.default_runtime.busy:
+            return self._workspace_failure('Stop the unsaved Debug turn before starting saved chats.')
         chat = self.current_chat
         if chat['archived'] or chat['readonly_reason']:
-            return self._workspace_failure(chat['readonly_reason'] or "Restore this chat before sending.")
+            return self._workspace_failure(chat['readonly_reason'] or 'Restore this chat before sending.')
         if self.chat_id not in self.history.slots().values():
-            return self._workspace_failure("Assign this chat to one of the four slots before sending.")
+            return self._workspace_failure('Assign this chat to one of the four slots before sending.')
         if self.mode != chat['backend'] or self.session.project != chat['directory']:
-            return self._workspace_failure("Reopen this chat to restore its backend and project before sending.")
+            return self._workspace_failure('Reopen this chat to restore its backend and project before sending.')
         if not prompt.strip() or sandbox not in ('read-only', 'workspace-write'):
             return False
-        if not Path(chat['directory']).is_dir():
-            return self._workspace_failure("The project folder is unavailable. History remains readable.")
+        runtime = self.current_runtime  # immutable target for all subsequent work
         try:
+            scope = workspace_scope(chat['directory'])
+            for other in self.all_runtimes():
+                if other is runtime or not other.busy:
+                    continue
+                if (scope.overlaps(other.scope) if other.scope else True) and (
+                        sandbox == 'workspace-write' or other.sandbox == 'workspace-write'):
+                    return self._workspace_failure('Project conflict: another active turn uses this working tree. Use a separate repository or an existing isolated Git worktree.')
+                if (chat['backend'] == 'real' and chat['thread_id'] and
+                        chat['thread_id'] in (other.real.thread_id, other.real.resume_target)):
+                    return self._workspace_failure('That Codex thread is already active in another chat.')
             if self.session.phase in TERMINAL:
                 self.session.acknowledge()
             self.save_draft(prompt)
@@ -161,58 +262,106 @@ class WorkspaceSessions:
             if self.mode == 'real':
                 self.real_backend.restore_thread(chat['thread_id'])
             turn = self.history.begin_turn(self.chat_id, prompt)
-            self._active_turn = (self.chat_id, turn, self.session.run_id + 1)
-            started = (self.real_backend.start(prompt, sandbox) if self.mode == 'real'
-                       else self.backend.start(prompt, self.debug.scenario_picker.currentData()))
+            runtime.active_turn = (self.chat_id, turn, self.session.run_id + 1)
+            runtime.scope, runtime.sandbox = scope, sandbox
+            started = (runtime.real.start(prompt, sandbox) if runtime.mode == 'real'
+                       else runtime.simulator.start(prompt, self.debug.scenario_picker.currentData()))
             if not started:
                 self.history.snapshot(turn, '', 'failed', 'Request was not started.')
-                self._active_turn = None
+                runtime.active_turn = None
                 return False
-            if not self.real_backend.resume_error:
+            if not runtime.real.resume_error:
                 self.history.update_chat(self.chat_id, draft='')
             self.workspace_error = ''
             self.flush_history()
-            if self.mode == 'simulator':
+            if runtime.mode == 'simulator':
                 self.debug._schedule_auto()
             return True
         except (sqlite3.Error, OSError, ValueError) as exc:
             return self._workspace_failure(exc)
 
-    def _session_changed(self):
-        if (not self.closed and self._active_turn and self._active_turn[2] == self.session.run_id
-                and self.session.phase != Phase.IDLE):
-            self._history_dirty = True
-            durable_thread_changed = (self.mode == 'real' and self.real_backend.thread_id and
-                self._saved_thread_id != self.real_backend.thread_id)
-            if durable_thread_changed or self.session.phase not in (Phase.WORKING, Phase.APPROVAL):
-                self.flush_history()
+    def capture_turn_target(self):
+        runtime = self.current_runtime
+        if not runtime.busy:
+            return None
+        return TurnTarget(runtime, runtime.session.run_id, runtime.real.generation, runtime.real.turn_id)
+
+    def cancel_target(self, target, source='desktop'):
+        if target is None or self.closed:
+            return False
+        runtime = target.runtime
+        def current():
+            return (runtime in self.all_runtimes() and runtime.busy
+                    and runtime.session.run_id == target.run_id
+                    and runtime.real.generation == target.generation
+                    and (target.turn_id is None or runtime.real.turn_id == target.turn_id))
+        if not current():
+            return False
+        changed = (runtime.real.cancel(source=source, guard=current) if runtime.mode == 'real'
+                   else runtime.session.cancel())
+        if changed and runtime is self.current_runtime:
+            self.debug._cue_event('cancelled')
+        return changed
+
+    def _runtime_changed(self, runtime):
+        if not self.closed and runtime.active_turn and runtime.active_turn[2] == runtime.session.run_id and runtime.session.phase != Phase.IDLE:
+            runtime.dirty = True
+            thread_changed = runtime.mode == 'real' and runtime.real.thread_id and runtime.saved_thread_id != runtime.real.thread_id
+            if thread_changed or runtime.session.phase not in (Phase.WORKING, Phase.APPROVAL):
+                self._flush_runtime(runtime)
+        if self.debug and runtime is self.current_runtime:
+            self.debug.render()
         self.changed.emit()
 
-    def flush_history(self):
-        if not self._history_dirty or not self._active_turn or self.history_error:
+    def _flush_runtime(self, runtime):
+        if not runtime.dirty or not runtime.active_turn or self.history_error:
             return
-        chat, turn, run = self._active_turn
-        if run != self.session.run_id:
+        chat, turn, run = runtime.active_turn
+        if run != runtime.session.run_id:
             return
         try:
-            state = {Phase.WORKING: 'working', Phase.APPROVAL: 'approval',
-                     Phase.COMPLETED: 'completed', Phase.FAILED: 'failed',
-                     Phase.CANCELLED: 'cancelled', Phase.IDLE: 'completed'}[self.session.phase]
-            # During explicit shutdown preserve the fact that work did not finish.
-            outcome = self.session.outcome
-            if self.closed and state in ('working', 'approval'):
-                state = 'interrupted'
-                outcome = 'App closed before completion; approvals are stale.'
-            self.history.snapshot(turn, self.session.output, state, outcome,
-                                  thread_id=self.real_backend.thread_id if self.mode == 'real' else None)
-            if self.real_backend.resume_error:
-                self.history.update_chat(chat, readonly_reason=self.real_backend.resume_error)
-            self._saved_thread_id = self.real_backend.thread_id if self.mode == 'real' else None
-            self._history_dirty = False
+            phase = runtime.session.phase
+            if phase == Phase.IDLE:
+                return  # acknowledging a result must not rewrite its terminal state
+            state = {Phase.WORKING:'working', Phase.APPROVAL:'approval', Phase.COMPLETED:'completed',
+                     Phase.FAILED:'failed', Phase.CANCELLED:'cancelled'}[phase]
+            outcome = runtime.session.outcome
+            if self.closed and runtime.busy:
+                state, outcome = 'interrupted', 'App closed before completion; approvals are stale.'
+            self.history.snapshot(turn, runtime.session.output, state, outcome,
+                                  thread_id=runtime.real.thread_id if runtime.mode == 'real' else None)
+            if runtime.real.resume_error:
+                self.history.update_chat(chat, readonly_reason=runtime.real.resume_error)
+            runtime.saved_thread_id = runtime.real.thread_id if runtime.mode == 'real' else None
+            runtime.dirty = False
             self.history_revision += 1
         except sqlite3.Error as exc:
-            self.history_error = f"Could not save history: {exc}. New turns are disabled."
+            self.history_error = f'Could not save history: {exc}. New turns are disabled.'
             self.workspace_error = self.history_error
+
+    def flush_history(self):
+        for runtime in self.all_runtimes():
+            self._flush_runtime(runtime)
+
+    def poll_backends(self):
+        for runtime in self.all_runtimes():
+            runtime.real.poll()
+            # Completed saved runtimes retain their state but no idle subprocess.
+            # This keeps the process bound at four, even with many saved chats.
+            if runtime.chat_id and not runtime.busy and runtime.real.transport:
+                self._flush_runtime(runtime)
+                runtime.real.close()
+
+    def configure_codex(self, command):
+        for runtime in self.all_runtimes():
+            if not runtime.busy:
+                runtime.real.close()
+                runtime.real.command = command
+
+    def set_session_locked(self, locked):
+        for runtime in self.all_runtimes():
+            runtime.session.presented = None
+            runtime.real.set_session_locked(locked)
 
     def update_current_chat(self, **fields):
         if not self._can_change_chat() or not self.chat_id:
@@ -233,13 +382,10 @@ class WorkspaceSessions:
             self.history.delete_chat(self.chat_id)
         except sqlite3.Error as exc:
             return self._workspace_failure(exc)
-        self.real_backend.close()
-        self.real_backend.restore_thread(None)
+        runtime = self.runtimes.pop(self.chat_id)
+        runtime.real.close()
         self.chat_id = None
-        self._active_turn = None
         self.history_revision += 1
-        self.session.prompt = self.session.output = self.session.outcome = ''
-        self.session.phase = Phase.IDLE
         self.debug.prompt_edit.clear()
         self.debug.setWindowTitle('Keybow Codex • Debug')
         self.session._notify()

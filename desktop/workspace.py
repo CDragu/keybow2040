@@ -36,6 +36,7 @@ class WorkspaceWindow(QMainWindow):
         self.controller = controller
         self._sidebar_revision = None
         self._rendering = False
+        self._pressed_message = None
         self.setWindowTitle("Keybow Codex • Workspace")
         self.resize(1280, 860)
         self.setMinimumSize(980, 720)
@@ -183,10 +184,11 @@ class WorkspaceWindow(QMainWindow):
         commands.addStretch(1)
         self.stop_button = QPushButton("Stop")
         self.stop_button.setAccessibleName("Stop current turn")
-        self.stop_button.clicked.connect(lambda: controller.debug.cancel_turn())
+        controller.debug.bind_stop(self.stop_button)
         commands.addWidget(self.stop_button)
         self.send_button = QPushButton("Send")
         self.send_button.setObjectName("sendMessage")
+        self.send_button.pressed.connect(self.capture_message)
         self.send_button.clicked.connect(self.send)
         commands.addWidget(self.send_button)
         composer_layout.addLayout(commands)
@@ -276,7 +278,17 @@ class WorkspaceWindow(QMainWindow):
     def reset_sandbox(self):
         self.read_only_radio.setChecked(True)
 
+    def message_target(self):
+        return (self.controller.session.identity, self.prompt.toPlainText(), self.selected_sandbox())
+
+    def capture_message(self):
+        self._pressed_message = self.message_target()
+
     def send(self):
+        captured, self._pressed_message = self._pressed_message, None
+        if captured is not None and captured != self.message_target():
+            self.controller._workspace_failure('The chat or draft changed. Review it and press Send again.')
+            return
         self.controller.submit_chat(self.prompt.toPlainText(), self.selected_sandbox())
 
     def refresh_sidebar(self):
@@ -295,7 +307,7 @@ class WorkspaceWindow(QMainWindow):
                                           project_id=self.project_picker.currentData()):
             item = QListWidgetItem(('★ ' if chat['pinned'] else '') + chat['title'])
             item.setData(Qt.UserRole, chat['id'])
-            item.setToolTip(chat['directory'] + ' · ' + chat['backend'])
+            item.setToolTip(chat['directory'] + ' · ' + chat['backend'] + ' · ' + service.chat_status(chat['id']))
             self.chat_list.addItem(item)
             if chat['id'] == service.chat_id:
                 self.chat_list.setCurrentItem(item)
@@ -313,12 +325,14 @@ class WorkspaceWindow(QMainWindow):
         for slot, identity in service.history.slots().items():
             title = service.history.chat(identity)['title'] if identity else 'Empty'
             short = title if len(title) <= 14 else title[:13] + '…'
-            self.slot_buttons[slot].setText(f"{slot:02d} · {short}")
+            self.slot_buttons[slot].setText(f"{slot:02d} · {short}\n{service.chat_status(identity)}" if identity else f"{slot:02d} · Empty")
             self.slot_buttons[slot].setChecked(bool(identity and identity == service.chat_id))
-            self.slot_buttons[slot].setToolTip(title)
-            self.slot_buttons[slot].setEnabled(not service.busy)
-        for widget in (self.new_chat_button, self.add_project_button, self.chat_list,
-                       self.assign_button, self.pin_button, self.archive_button, self.delete_button):
+            self.slot_buttons[slot].setToolTip(title + ' · ' + service.chat_status(identity))
+            self.slot_buttons[slot].setEnabled(not service.history_error or identity in service.runtimes)
+        self.chat_list.setEnabled(True)
+        for widget in (self.new_chat_button, self.add_project_button):
+            widget.setEnabled(not service.history_error)
+        for widget in (self.assign_button, self.pin_button, self.archive_button, self.delete_button):
             widget.setEnabled(not service.busy and not service.history_error)
         self.assign_button.setEnabled(bool(chat) and not service.busy and not service.history_error)
         self.export_button.setEnabled(bool(chat))
@@ -340,8 +354,11 @@ class WorkspaceWindow(QMainWindow):
             notice = notice or (session.outcome if 'interrupted' in session.outcome.lower() else '')
         self.workspace_notice.setText(notice)
         self.workspace_notice.setVisible(bool(notice))
-        self.status.setText(f"{chat['title'] if chat else 'Debug session'} · {backend} · {session.phase.value}")
-        self.review_notice.setVisible(session.phase == Phase.APPROVAL)
+        self.status.setText(f"{chat['title'] if chat else 'Debug session'} · {backend} · {session.phase.value} · {service.active_count}/4 active · {service.pending_count} review(s)")
+        self.review_notice.setVisible(bool(service.pending_count))
+        self.review_notice.setText(
+            'Approval pending for this chat. Open Debug Mode to review it.' if session.phase == Phase.APPROVAL
+            else f'{service.pending_count} other chat(s) need review. Select their slot, then open Debug Mode.')
         draft = chat['draft'] if chat else session.prompt
         output = session.output
         if chat:
