@@ -22,7 +22,7 @@ fallbacks. No font download or native transparency setup is needed. Debug retain
 its original dark appearance. Keyboard focus stays visible and approval notices
 use text as well as amber colour.
 
-This is the first milestone: Workspace is a read-only preview. Send prompts and
+Workspace currently remains a read-only preview. Send prompts and
 review approvals in Debug. Persistent projects/chats and genuine thread resume
 are W2; four concurrent slots are W3. Workspace's new physical mappings remain
 disabled until W4 safety tests pass. No Pi update or reflash is needed.

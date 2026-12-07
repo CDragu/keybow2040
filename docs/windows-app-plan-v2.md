@@ -131,8 +131,10 @@ who cannot distinguish colour. Never encode an actionable approval solely in LED
 ## 4. PC interfaces
 
 ### Workspace (new)
-Minimal dark neutral design, subtle separators, optional light theme, collapsible
-project/chat sidebar. No raw log panels or giant virtual keypad by default.
+Spring Aero design agreed in W1.5: sky/mint colours, glass-like white panels,
+rounded controls and readable humanist typography. A collapsible project/chat
+sidebar follows with persistent chats. No raw log panels or giant virtual keypad
+by default. Debug retains its original dark appearance.
 
 - Sidebar: projects (local folders), New Chat in software, search, recent/pinned/
   archived conversations; clear four-slot assignments.
@@ -358,7 +360,7 @@ No Pi reflash by default. No forced migration away from V1 Debug.
 No new hardware beyond possible custom keycaps.
 
 Open proposals: exact physical media chords, LED colours/timing, gesture
-thresholds, UI theme details, global shortcut, transcription provider, Codex
+thresholds, theme refinements, global shortcut, transcription provider, Codex
 process topology, and optional future functions of Spare A/B. Keycap fabrication
 and live device testing require owner verification.
 
