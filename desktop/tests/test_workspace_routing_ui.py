@@ -44,6 +44,11 @@ class WorkspaceRoutingTests(unittest.TestCase):
         self.window.close()
         self.app.processEvents()
     def edge(self, key, down=True, arm=None, *, epoch=None, age=0):
+        # A fresh human press follows a routing fence by a distinct clock tick.
+        # Windows monotonic clocks may repeat the timestamp of the last release
+        # (which can select a slot and reset routing). Equality must stay inert.
+        if down:
+            QTest.qWait(35)
         self.link.events.put(('key',epoch or self.link.connection_epoch,key,down,arm,time.monotonic()-age))
         self.window._poll_link()
     def tap(self, key):
@@ -99,7 +104,8 @@ class WorkspaceRoutingTests(unittest.TestCase):
         self.assertEqual(self.link.approval_keys,[7,8])
         self.edge(7,arm=arm)
         self.commit()
-        self.assertEqual(wire.responses,[(55,{'decision':'accept'})])
+        self.assertEqual(wire.responses,[(55,{'decision':'accept'})],
+                         f'router={vars(self.c.workspace_input.router)} arm={authority.hardware_arm()} presented={authority.presented}')
         self.edge(7,arm=arm)
         self.commit()
         self.assertEqual(len(wire.responses),1)

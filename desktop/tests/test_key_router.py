@@ -153,3 +153,14 @@ class FixedRouterTests(unittest.TestCase):
         self.edge(3)
         self.commit()
         self.assertEqual(self.adapter.actions,[])
+
+    def test_press_in_same_clock_tick_as_reset_requires_release_and_fresh_press(self):
+        self.router.reset()
+        self.edge(0)
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.edge(0,False)
+        self.clock.advance()
+        self.edge(0)
+        self.commit()
+        self.assertEqual([a for a,_ in self.adapter.actions],['ask'])
