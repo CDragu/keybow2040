@@ -239,7 +239,8 @@ class QuickCommandTests(unittest.TestCase):
         self.assertTrue(self.q.open_settings())
         self.assertTrue(self.q.settings_dialog.isVisible())
 
-    @unittest.skipUnless(sys.platform == 'win32','Native Windows hotkey registration')
+    @unittest.skipUnless(sys.platform == 'win32' and os.environ.get('QT_QPA_PLATFORM') != 'offscreen',
+                         'Native hotkey check runs separately with the Windows Qt backend')
     def test_native_hotkey_conflict_uses_real_windows_registration(self):
         import ctypes
         from ctypes import wintypes

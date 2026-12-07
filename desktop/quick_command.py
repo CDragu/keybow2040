@@ -6,7 +6,7 @@ import sys
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout,
-    QLabel, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout)
+    QLabel, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout, QSizePolicy)
 
 from desktop.core import Phase
 from desktop.windows_hotkey import WindowsDesktop, HotkeyRegistration, SHORTCUTS, DEFAULT_SHORTCUT, WM_HOTKEY
@@ -327,9 +327,12 @@ class QuickDialog(QDialog):
         layout = QVBoxLayout(self)
         self.heading = QLabel()
         self.heading.setObjectName('section')
+        self.heading.setWordWrap(True)
         self.project = QLabel()
         self.project.setWordWrap(True)
         for widget in (self.heading, self.project):
+            # Long titles/Windows paths must not impose a minimum window width.
+            widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             widget.setTextFormat(Qt.PlainText)
             layout.addWidget(widget)
         self.prompt = QuickInput()

@@ -42,6 +42,11 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m unittest desktop.tests.test_quick_command_ui desktop.tests.test_workspace_routing_ui desktop.tests.test_parallel_ui desktop.tests.test_workspace_ui desktop.tests.test_history_ui desktop.tests.test_instance_ui -v
 
+      - name: Native Windows shortcut registration and delivery
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python -m unittest desktop.tests.test_native_shortcut -v
+
   qt-offscreen:
     runs-on: ubuntu-latest
     env:
