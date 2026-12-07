@@ -98,6 +98,8 @@ class MainWindow(QMainWindow):
             audit=audit, settings_file=settings_file, spotify=spotify)
         self._approval_paint_pending = None
         self._pressed_approvals = {}
+        self._pressed_stops = {}
+        self._pressed_submission = None
         self.settings = self.controller.settings
         self._settings_file = self.controller.settings_file
         self._physical_epoch = 0
@@ -111,7 +113,6 @@ class MainWindow(QMainWindow):
         self._cue = None
         self._cue_id = 0
         self._last_link_error = ""
-        self.session.subscribe(self.render)
         self._shown_key = None
         self._last_history_count = 0
         self.setWindowTitle("Keybow Codex • Simulator / Real Codex")
@@ -242,9 +243,10 @@ class MainWindow(QMainWindow):
         prompt_layout.addLayout(scenario_line)
         action_line = QHBoxLayout()
         self.send_button = button("▶  Simulate turn", "primary")
+        self.send_button.pressed.connect(self._capture_submission)
         self.send_button.clicked.connect(self.send_prompt)
         self.cancel_button = button("Stop turn", "danger")
-        self.cancel_button.clicked.connect(lambda: self.cancel_turn())
+        self.bind_stop(self.cancel_button)
         self.step_button = button("Next simulated event")
         self.step_button.clicked.connect(self.advance)
         action_line.addWidget(self.send_button)
@@ -405,7 +407,7 @@ class MainWindow(QMainWindow):
 
     def _configure_codex(self):
         path = self.settings.codex_path
-        self.real_backend.command = [path, "app-server"] if path else None
+        self.controller.configure_codex([path, "app-server"] if path else None)
 
     def _choose_codex(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -484,9 +486,23 @@ class MainWindow(QMainWindow):
             self.settings.project = directory
             self._save_settings()
 
+    def _submission(self):
+        return (self.session.identity, self.prompt_edit.toPlainText(), self.sandbox_picker.currentData(),
+                self.mode, self.session.project)
+
+    def _capture_submission(self):
+        self._pressed_submission = self._submission()
+
     def send_prompt(self):
+        captured, self._pressed_submission = self._pressed_submission, None
+        if captured is not None and captured != self._submission():
+            self.controller._workspace_failure('The chat or request changed. Review it and press Send again.')
+            return
         if self.controller.chat_id:
             self.controller.submit_chat(self.prompt_edit.toPlainText(), self.sandbox_picker.currentData())
+            return
+        if self.controller.any_busy:
+            self.controller._workspace_failure("Finish or stop active chats before starting an unsaved Debug session.")
             return
         if self.mode == "real":
             self.real_backend.start(self.prompt_edit.toPlainText(),
@@ -499,13 +515,14 @@ class MainWindow(QMainWindow):
         if (self.mode != "simulator" or not self.auto_play.isChecked()
                 or self.session.phase != Phase.WORKING):
             return
-        run_id = self.session.run_id
-        QTimer.singleShot(850, lambda: self._auto_advance(run_id))
+        runtime = self.controller.current_runtime
+        run_id = runtime.session.run_id
+        QTimer.singleShot(850, lambda: self._auto_advance(runtime, run_id))
 
-    def _auto_advance(self, run_id):
-        if (not self.controller.closed and self.session.run_id == run_id
-                and self.session.phase == Phase.WORKING):
-            self.advance()
+    def _auto_advance(self, runtime, run_id):
+        if (not self.controller.closed and runtime in self.controller.all_runtimes()
+                and runtime.session.run_id == run_id and runtime.session.phase == Phase.WORKING):
+            runtime.simulator.advance()
 
     def advance(self):
         if self.mode == "simulator":
@@ -576,7 +593,7 @@ class MainWindow(QMainWindow):
         self._session_locked = locked
         if locked:
             self._forget_presentation()
-        self.real_backend.set_session_locked(locked)
+        self.controller.set_session_locked(locked)
         self.approval_card.update()
         self.render()
 
@@ -606,13 +623,14 @@ class MainWindow(QMainWindow):
         elif index == 4:
             self.acknowledge()
 
+    def bind_stop(self, widget):
+        widget.pressed.connect(lambda: self._pressed_stops.__setitem__(
+            widget, self.controller.capture_turn_target()))
+        widget.clicked.connect(lambda: self.controller.cancel_target(
+            self._pressed_stops.pop(widget, None)))
+
     def cancel_turn(self, source="desktop"):
-        if self.mode == "real":
-            changed = self.real_backend.cancel(source=source)
-        else:
-            changed = self.session.cancel()
-        if changed:
-            self._cue_event("cancelled")
+        return self.controller.cancel_target(self.controller.capture_turn_target(), source)
 
     def acknowledge(self):
         self.session.acknowledge()
@@ -636,7 +654,7 @@ class MainWindow(QMainWindow):
             "▶  Send to Codex" if self.mode == "real" else "▶  Simulate turn")
         self.mode_picker.setEnabled(phase == Phase.IDLE and not self.controller.chat_id)
         if hasattr(self, "_cli_action"):
-            self._cli_action.setEnabled(phase == Phase.IDLE)
+            self._cli_action.setEnabled(not self.controller.any_busy)
         self.scenario_picker.setEnabled(self.mode == "simulator" and phase == Phase.IDLE)
         self.auto_play.setEnabled(self.mode == "simulator")
         self.sandbox_picker.setEnabled(self.mode == "real" and phase == Phase.IDLE)

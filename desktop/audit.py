@@ -25,11 +25,14 @@ class ApprovalAudit:
                     event TEXT NOT NULL, source TEXT NOT NULL, decision TEXT
                 )
             """)
+            columns = {row[1] for row in db.execute('PRAGMA table_info(approval_events)')}
+            if 'session_id' not in columns:
+                db.execute("ALTER TABLE approval_events ADD COLUMN session_id TEXT NOT NULL DEFAULT ''")
             db.execute("""
                 INSERT INTO approval_events (
                     instance, generation, thread_id, turn_id, item_id, rpc_id,
-                    kind, event, source, decision
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kind, event, source, decision, session_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (self.instance, request.generation, request.thread_id,
                   request.turn_id, request.item_id, request.rpc_id,
-                  request.kind, event, source, decision))
+                  request.kind, event, source, decision, request.session_id))

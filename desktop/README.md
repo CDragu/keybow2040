@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W2 + W2.5)
+## V2 Workspace (W3)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -23,11 +23,50 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
    **Workspace write** radio buttons. Select a policy and choose **Send**. New chats, startup and chat selection
    default to **Read-only**. **Workspace write** is an explicit choice that can
    allow in-project edits without a separate review. **Stop turn** interrupts
-   the current task. W2.5 runs one turn at a time; W3 adds concurrent execution.
+   the task captured when you press it. Up to four assigned chats can now run
+   concurrently; selecting another slot never interrupts an existing task.
 5. For approvals, open **Debug Mode** and read the complete foreground card.
    The legacy approval keys and all original safeguards still apply. Pending
-   Debug reviews defer switching back to Workspace. Selection, reassignment,
-   archive and deletion are blocked while work or approvals are outstanding.
+   Debug reviews defer switching back to Workspace. You can select other chats
+   in Workspace while tasks or reviews are pending. Running/review-pending slots
+   cannot be reassigned, archived or deleted; idle slots remain available.
+
+### Parallel work and project conflicts
+
+Each active saved chat has its own session and bounded local Codex subprocess;
+there is still one Pi listener, tray, Spotify worker and approval authority. Slot
+buttons show each chat's actual status. The header shows active-turn and review
+counts. A fifth saved chat may exist, but a fifth execution is rejected. To run an
+inactive chat, finish/stop an assigned chat and explicitly reassign its slot.
+
+Read-only tasks can share a project. If either task uses **Workspace write**,
+overlapping canonical directories or the same Git working tree are blocked in
+both directions. Subfolders inside one Git repository count as the same tree.
+Symlink/case aliases do not create isolation. Distinct existing Git worktrees with
+verified separate roots and Git directories are allowed, as are independent
+repositories. Keybow never creates worktrees or changes branches automatically.
+If Git metadata cannot be verified, execution is refused with an explanation.
+A real interrupted task keeps its conflict reservation until the server reports
+completion and pending control replies have settled; Stop acknowledgement alone
+is insufficient. A duplicate durable Codex thread cannot execute in two chats.
+
+Output, errors, drafts and history snapshots belong to their originating runtime,
+not the current selection. Stop captures a runtime/run/process/turn target when
+pressed; switching chats before release cannot redirect it. Send is discarded if
+the chat or draft changes between press and release. Simulator timers also keep
+their original runtime. An unsaved legacy Debug turn must finish or stop before
+saved-chat work; it cannot bypass the four-slot limit.
+
+Multiple chats may wait for review simultaneously. Select the relevant slot,
+then open Debug and inspect its foreground review card. Only that rendered,
+unlocked chat can arm legacy review keys. Session-specific tokens prevent
+identical RPC IDs from different processes from matching. Selection clears the
+old presentation, drains queued physical actions and requires fresh released keys.
+All background real approvals retain the two-minute timeout and Windows-lock
+policy. Approval audit records now include session identity, with existing rows
+preserved. Quit checks **all** runtimes, even when the selected chat is idle, and
+confirms before stopping active work. History write errors block new turns while
+still allowing selection of loaded running chats to stop or review them.
 
 While reading earlier messages, new output preserves your scroll position. If
 you are already at the bottom, the view follows incoming text. Selecting a

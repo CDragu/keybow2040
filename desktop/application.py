@@ -11,13 +11,12 @@ from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from desktop.codex_backend import CodexBackend
-from desktop.core import Phase, SessionController
+from desktop.core import Phase
+from desktop.sessions import SessionRuntime
 from desktop.history import HistoryStore
 from desktop.workspace_sessions import WorkspaceSessions
 from desktop.pi_server import KeybowServer
 from desktop.settings import DesktopSettings
-from desktop.simulator import SimulatedCodex
 from desktop.spotify import SpotifyController
 from keybow_net.effects import LightEngine
 
@@ -37,12 +36,12 @@ class ApplicationController(QObject, WorkspaceSessions):
             self.settings_file = None
             self.settings_error = f"Preferences could not be read. Changes will apply for this run: {exc}"
         home = str(Path.home()) if settings_file else None
-        self.session = SessionController(self.settings.project or home)
-        self.backend = SimulatedCodex(self.session)
-        self.real_backend = CodexBackend(self.session, audit=audit)
+        self.audit = audit
+        self.chat_id = None
+        self.runtimes = {}
         path = self.settings.codex_path
-        self.real_backend.command = [path, "app-server"] if path else None
-        self.mode = self.settings.backend
+        self.default_runtime = SessionRuntime(None, self.settings.project or home,
+            self.settings.backend, audit=audit, command=[path, 'app-server'] if path else None)
         self.spotify = spotify if spotify is not None else SpotifyController()
         self.keybow_server = KeybowServer()
         self.lights = LightEngine(time.monotonic())
@@ -63,14 +62,10 @@ class ApplicationController(QObject, WorkspaceSessions):
         except (sqlite3.Error, OSError, ValueError) as exc:
             self.history_error = f"History could not be opened: {exc}. Preserve the file for recovery."
             self.history = HistoryStore()
-        self.chat_id = None
         saved_slot = self.history.preference('selected_slot', '1')
         self.selected_slot = int(saved_slot) if saved_slot in ('1','2','3','4') else 1
-        self._active_turn = None
-        self._saved_thread_id = None
-        self._history_dirty = False
         self.history_revision = 0
-        self.session.subscribe(self._session_changed)
+        self.session.subscribe(lambda: self._runtime_changed(self.default_runtime))
         self.timers = []
 
     def attach_debug(self, window):
@@ -81,7 +76,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         # injected test transports, rather than capturing a replaced service.
         for interval, callback in (
                 (80, window.paint_leds),
-                (40, lambda: self.real_backend.poll()),
+                (40, self.poll_backends),
                 (40, self._poll_link)):
             timer = QTimer(self)
             timer.setInterval(interval)
@@ -180,10 +175,10 @@ class ApplicationController(QObject, WorkspaceSessions):
             event.accept()
 
     def request_quit(self, parent=None):
-        if self.session.phase in (Phase.WORKING, Phase.APPROVAL):
+        if self.any_busy:
             result = QMessageBox.question(
                 parent or self.debug, "Quit Keybow?",
-                "A turn or approval is still active. Stop it and quit?",
+                f"{self.active_count} turn(s) or review(s) are still active. Stop all and quit?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if result != QMessageBox.Yes:
                 return False
@@ -195,13 +190,17 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.closed:
             return
         self.closed = True
+        for runtime in self.all_runtimes():
+            if runtime.busy and runtime.active_turn:
+                runtime.dirty = True
         self.flush_history()
         for timer in self.timers:
             timer.stop()
         self.debug._forget_presentation()
         self.spotify.close()
         self.keybow_server.close()
-        self.real_backend.close()
+        for runtime in self.all_runtimes():
+            runtime.real.close()
         if self.debug._window_session:
             self.debug._window_session.close()
         self.history.close()

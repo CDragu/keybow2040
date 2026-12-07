@@ -40,6 +40,7 @@ class ApprovalBinding:
     rpc_id: str | int
     kind: str
     expires_at: float
+    session_id: str = ""
 
 
 class CodexUnavailable(RuntimeError):
@@ -567,9 +568,9 @@ class CodexBackend:
             allowed = ("decline",)
             details += "\nApproval is disabled because the action preview is incomplete."
         # repr preserves the distinction between JSON integer and string IDs.
-        token = f"{self.generation}:{rpc_id!r}"
+        token = f"{self.session.identity}:{self.generation}:{rpc_id!r}"
         binding = ApprovalBinding(token, self.generation, self.thread_id, self.turn_id,
-                                  item_id, rpc_id, kind, deadline)
+                                  item_id, rpc_id, kind, deadline, self.session.identity)
         if not self._audit(binding, "requested", "server"):
             self.transport.respond(rpc_id, {"decision": "decline"})
             return
@@ -644,8 +645,10 @@ class CodexBackend:
                         self._fail(str(exc))
                         break
 
-    def cancel(self, source="desktop"):
+    def cancel(self, source="desktop", guard=None):
         self.poll()
+        if guard is not None and not guard():
+            return False
         if self.session.phase not in (Phase.WORKING, Phase.APPROVAL):
             return False
         waiting, self.pending_early = self.pending_early, []

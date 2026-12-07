@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1, W1.5, W2 and W2.5 implemented; W3 next. Physical acceptance remains pending.**
+Status: **W1–W3 (including W1.5/W2.5) implemented; W4 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -375,11 +375,50 @@ behavior. Existing restart/draft/approval tests remain in place, and compact rev
 checks include composer/Send visibility. Windows installer verification remains
 required before merge. W3 concurrent execution is still next.
 
+### W3 parallel-session implementation (2026-12-07)
+
+- `desktop/sessions.py` defines independent session/runtime identities and Git
+  working-tree scope discovery. `workspace_sessions.py` now manages all runtimes,
+  with one captured history turn and one real/fake backend per chat. A single
+  controller polls all queues and persists all dirty runtimes. Selection never
+  changes RPC/event routing and never closes a running backend.
+- Execution is limited to four assigned chats and four live App Server
+  subprocesses. Finished saved runtimes release idle subprocesses; their thread
+  IDs persist for real resume. Unsaved legacy Debug work cannot run alongside
+  saved-chat work or bypass the limit. Four real JSONL fake subprocesses, each
+  using identical thread/turn/item/RPC IDs, are tested together for isolation.
+- Read-only tasks may share a tree. If either task can write, canonical/symlink/
+  case aliases, overlapping directories and nested projects in the same Git tree
+  conflict. Verified existing separate Git worktrees and distinct repositories
+  may run independently. Git discovery is read-only, bounded and never creates
+  worktrees or switches branches. Cancelled real turns retain reservations until
+  server completion/control replies settle. Duplicate durable threads are blocked.
+- Slot buttons expose actual per-chat statuses; task and pending-review counts
+  are measured. Saved history, drafts, output, errors and Stop stay isolated.
+  Mouse Stop captures runtime/run/process/turn at press; stale targets cannot
+  interrupt a replacement turn. Send rejects a changed target/draft at release.
+  Simulator timers capture their originating runtime. Active/review slots cannot
+  be reassigned/archived/deleted, while idle slots remain available.
+- Approval tokens include runtime session identity and process generation, in
+  addition to RPC identity. The shared audit adds a session_id column while
+  preserving existing rows. Only the selected rendered foreground Debug review
+  may arm legacy hardware. Selection disarms and fences held/queued keys. All
+  background real reviews still expire and decline on Windows lock. New physical
+  Workspace mappings remain disabled until W4; Pi software is unchanged.
+- Quit checks and shuts down every runtime, and restart marks all interrupted
+  turns/reviews stale without replay. Tests include four-session recovery, real
+  process and fake-turn isolation, fifth rejection, same-tree reservations,
+  read-only sharing, worktree discovery, simultaneous reviews, background expiry/
+  lock, stale Stop/Send, held legacy keys, audit migration and storage-failure
+  control access. Windows CI runs the new suites and existing installer smoke.
+- Live account/device acceptance remains pending. W4 routing, W5 per-slot LEDs,
+  and W6/W7 Quick Command/dictation are still future milestones.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
 - [x] Workspace opens independently of Debug; one tray icon and Pi listener (W1; automated coverage).
-- [ ] Four concurrent turns in separate safe workspaces; fifth blocked.
+- [x] Four concurrent turns in separate safe workspaces; fifth blocked (W3 automated coverage).
 - [x] Chats and drafts persist across restart; genuine thread continuation works (W2 automated protocol coverage; live account acceptance pending).
 - [x] Four slot assignments persist; no hidden automatic reassignment (W2).
 - [ ] Quick Command targets correct chat, preserves drafts, restores focus.
@@ -390,7 +429,7 @@ required before merge. W3 concurrent execution is still next.
 - [ ] Different simultaneous approvals cannot approve wrong chat/request.
 - [ ] Selection/double/long press, review render, stale event, modifier, reconnect,
       lock, timeout and cancellation tests pass for four-session manager.
-- [ ] Stop interrupts only selected task; errors do not affect other sessions.
+- [x] Stop captures its selected task; errors do not affect other sessions (W3).
 - [ ] LEDs reflect independent real states and restore after Music release.
 - [ ] Dictation stops safely on release/disconnect and never auto-submits.
 - [ ] Windows package installs and runs on clean PC; startup optional.
@@ -424,7 +463,7 @@ and live device testing require owner verification.
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
 in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
-stage by stage, starting W3 after W1/W1.5/W2, preserving Debug Mode and the working Pi image.
+stage by stage, starting W4 after W1/W1.5/W2/W2.5/W3, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.
