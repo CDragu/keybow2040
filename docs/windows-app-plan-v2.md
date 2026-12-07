@@ -1,0 +1,326 @@
+# Keybow Codex Desktop V2 — Workspace and parallel conversations
+
+Status: **Agreed product direction; implementation not started.**
+Date: 2026-12-07.
+
+This document is the handoff for the next implementation chat. It extends, rather
+than replaces, [the V1 desktop plan](windows-app-plan.md). See also
+[desktop setup and tests](../desktop/README.md), [Pi pairing](keybow-pairing.md)
+and [the Pi OS plan](keybow-ai-os-plan.md).
+
+## 1. Starting point and goals
+
+The owner reports that the latest Pi image boots, connects to the PC over Wi-Fi,
+and physical keys work. Treat that image and existing authenticated transport as
+the baseline. V2 is primarily a Windows application project. Do not reflash or
+change the Pi OS unless a demonstrable protocol limitation requires it.
+
+V1 already includes a PySide6 UI, tray support, simulator, local Codex App Server
+backend, one active turn, authenticated Pi server, LED effects, SQLite approval
+audit, Spotify desktop integration and Windows installer.
+
+V2 should feel like an always-available AI development companion:
+- A clean project workspace with persistent chats and streaming responses.
+- Four active conversation slots, each capable of independently executing Codex
+  work in parallel. Saved projects and conversations are not limited to four.
+- Fixed physical key meanings suitable for custom printed keycaps.
+- Quickly summon an input window from another application or via Keybow.
+- Preserve V1 as a separate Debug Mode, including its original physical mappings,
+  virtual keypad, simulator, connection and diagnostics.
+- Retain Spotify via a **momentary Music modifier**, not a persistent layer.
+
+Inspiration: Work Louder Creator Micro 2 / Codex Micro conversation selection,
+per-agent lighting and physical dictation/approval controls. We intentionally
+do not copy the general-purpose layer system.
+References: https://www.worklouder.cc/setup/creator-micro-2 and
+https://learn.chatgpt.com/docs/features/codex-micro (reference only; V2 must use
+the local Codex CLI and its tested protocol, not depend on Work Louder software).
+
+## 2. Fixed physical layout
+
+Ask and Speak belong on the bottom row. Four numbered chat buttons, five fixed
+AI commands, two spare keys and one Music modifier occupy all 12 switches.
+No dedicated New Chat button. Create chats in the PC interface.
+
+Proposed physical layout, GPIO left, using V1's documented bottom-left key 0
+convention. Verify actual orientation and IDs with the simulator and physical
+device before manufacturing keycaps.
+
+```text
+ TOP
+ [09] Chat 01       [10] Chat 02       [11] Chat 03
+ [06] Chat 04       [07] Approve       [08] Decline
+ [03] Stop          [04] Spare A       [05] Spare B
+ [00] Ask           [01] Speak         [02] Music
+ BOTTOM
+```
+
+| Physical ID | Primary legend | Workspace action | Music held (proposed) |
+| --- | --- | --- | --- |
+| 9 | 01 | Select conversation slot 1 | Previous track |
+| 10 | 02 | Select conversation slot 2 | Play/pause |
+| 11 | 03 | Select conversation slot 3 | Next track |
+| 6 | 04 | Select conversation slot 4 | Volume down |
+| 7 | Check mark | Approve once, after visible review | Inert |
+| 8 | X | Decline, after visible review | Inert |
+| 3 | Stop square | Interrupt selected conversation's turn | Inert |
+| 4 | Blank | Reserved, no primary action | Volume up |
+| 5 | Blank | Reserved, no primary action | Mute/unmute |
+| 0 | Keyboard / Ask | Open Quick Command for selected chat | Open Spotify |
+| 1 | Microphone / Speak | Hold to dictate into selected chat's draft | Inert |
+| 2 | Music note | Hold to access Spotify | Remains modifier |
+
+The exact numbering/placement above is an implementation proposal; the bottom
+row, four chats, no New Chat key, two primary spares and Music modifier reflect
+the agreed direction. Secondary media mapping is proposed and can be refined.
+Do not assign new primary actions to the spare keys without owner agreement.
+Possible future actions: Send, screenshot attachment, Plan mode, reasoning
+effort, Fast mode, review diff, Fork. No commitment to any of these.
+
+### Keycap concept
+
+Matte black caps with minimal white or translucent numbers/icons. Numbered
+conversation caps do not contain project names. Secondary media symbols may be
+small green legends. Leave primary spare legends blank. Verify switch fit,
+orientation, LED transmission and prototype one cap before manufacturing a set.
+No STL/CAD files are included in this plan.
+
+## 3. Interaction rules
+
+### Conversation slots
+- Single press selects the assigned chat without stealing focus; double press
+  opens its full conversation. Long press opens assignment/reassignment UI.
+- Pressing an unassigned slot opens chat selection/creation in the PC UI.
+- Slots bind to durable conversation IDs, not sidebar indices or thread titles.
+  Pin assignments and restore them on restart. Do not silently reshuffle slots.
+- Selection never cancels other running turns. Ask, Speak and Stop target the
+  selected conversation. Capture the target at gesture start; do not retarget
+  drafts, recordings or in-flight actions on selection changes.
+- Do not remove/reassign running or approval-pending slots until explicitly
+  resolved or stopped. Four executing turns maximum, initially one per active
+  slot; additional saved chats remain available. An inactive saved chat must be
+  assigned to a slot to execute. Provide explicit UI for this.
+
+### Music modifier
+- A fresh Music down activates Spotify controls immediately, only while held.
+  Up returns to AI controls. No toggle, persistent layers or AppSense.
+- Use the existing Spotify controller, background worker and Windows-specific
+  media/mixer integration. Preserve its isolation from other media players.
+- Light the modifier and seven available media keys Spotify green; unused keys
+  off. AI task states continue updating internally during the hold.
+- Suppress AI approvals, declines, cancellation, dictation and other AI actions
+  during the hold. Do not replay gestures on release. A key already down across
+  a mode boundary must be released and pressed again.
+- Ignore duplicate/stale/out-of-order events according to existing protocol
+  safeguards. Reset modifier and gesture state on disconnect, lock, mode switch
+  or generation change. Reconcile fresh held-key snapshot after reconnect; never
+  arm from a previously held modifier. Restore live AI LED state after release.
+- Volume repeat is optional later; existing Spotify worker ignores repeated
+  held-key actions. Do not introduce unbounded repeat.
+- Music continues to work with multiple running AI tasks and while tray-hidden.
+
+### LED feedback
+Each slot reflects its own conversation: unassigned off, idle dim neutral,
+working blue breathing, approval/input needed amber flashing, completed unread
+green, error red, queued purple if queue is implemented. Acknowledged completion
+returns to idle. Selected slot gets a distinguishable brightness or pulse
+accent without obscuring status. Colour/animation choices are proposed defaults;
+respect current LED capabilities and brightness limits. Use UI text for users
+who cannot distinguish colour. Never encode an actionable approval solely in LEDs.
+
+## 4. PC interfaces
+
+### Workspace (new)
+Minimal dark neutral design, subtle separators, optional light theme, collapsible
+project/chat sidebar. No raw log panels or giant virtual keypad by default.
+
+- Sidebar: projects (local folders), New Chat in software, search, recent/pinned/
+  archived conversations; clear four-slot assignments.
+- Main: chronological user/assistant messages, streaming output, Markdown/code,
+  expandable tool activity, real test results and file-change summaries, composer.
+- Header: project and branch, selected slot, read/write policy, task status.
+- Status bar: Pi connection, Codex availability, task count, Debug entry.
+- Visible dedicated review cards for pending approvals and a clear target chat.
+- Later: screenshot/file attachments, diff viewer, open in editor, reusable
+  prompts, Git actions and queue. Show measured backend events, not fabricated
+  progress percentages or test counts.
+
+### Quick Command (new)
+Global shortcut proposed Ctrl+Alt+Space, configurable with conflict handling.
+Ask key or tray action opens a compact floating input on current monitor.
+Automatically focus composer, show selected project/chat and permission policy.
+Enter sends, Shift+Enter newline, Escape hides and preserves draft. Optionally
+hide on submit and restore previous window focus. If Windows denies foreground
+activation, notify instead; do not bypass lock or steal focus during approval.
+Show a meaningful error when there is no assigned chat or target is busy.
+Allow a separate keyboard shortcut even when the Pi is disconnected.
+
+### Speak (new)
+Hold starts PC microphone recording; release ends recording and transcribes
+into the captured conversation draft. Show recording indicator and allow edit/
+cancel before explicit submit. Do not automatically send transcriptions.
+Use a replaceable transcription adapter; choose Windows/local/provider option
+after checking availability, privacy and dependencies. No audio on Pi. No
+always-listening microphone. Handle denied microphone permission, errors,
+disconnect, lock, loss of target, and Music activation safely.
+
+### Background and Debug
+Single application instance and shared service lifecycle; tray remains active
+when workspace is hidden. Tray provides Open Workspace, Quick Command, Debug,
+settings, connection status and Quit. Notifications for completion/error/
+approval, no auto-approval. Explicit Quit handles running tasks safely.
+
+Preserve V1 Debug UI appearance and functionality, including original 0–4
+Codex and 5–11 Spotify mapping. Debug is a separate interface, not a reduced
+workspace. Only one physical mapping owner at a time; clearly display active
+mode and disarm before switching. Workspace mode does not introduce a user
+layer selector. No mode change may silently interrupt an active task or create
+a second Pi listener. Debug's legacy single-session view may bind to a selected
+session through a compatibility adapter; never misrepresent its target.
+If a mode transition cannot be made safely, defer it with an explanation.
+
+## 5. Architecture and persistence
+
+Keep Python/PySide6 and existing packaging. Extract service ownership from
+`desktop/app.py` MainWindow into shared application controller; preserve
+legacy UI contracts and tests. Reuse `desktop/core.py`, `codex_backend.py`,
+`pi_server.py`, `spotify.py`, `windows_session.py` and LED engine where feasible.
+Existing core is single-turn; evolve through a session manager, not four
+independent GUI applications. One Pi link, tray icon, approval authority,
+Spotify controller and physical routing owner.
+
+Suggested modules (not mandatory if simpler design suffices):
+- application/session manager: slot assignments, lifecycle and concurrency.
+- history/projects: SQLite durable IDs, messages, turns, drafts, metadata.
+- key router: fixed mapping, gestures, momentary modifier, per-slot LEDs.
+- workspace views: sidebar, conversation, quick command, approval.
+- hotkeys and dictation adapters; fake implementations for tests.
+
+Persist local projects (canonical directory), conversation ID/title, Codex
+thread ID, message/turn state, timestamps, drafts, pin/archive, slot mappings,
+selected slot and preferences. Store under existing per-user data directory.
+Use versioned SQLite migrations and transactions; keep existing audit and
+pairing secrets separate. Avoid storing credentials or raw sensitive diagnostic
+logs. Provide export to Markdown, explicit delete/archive and search. Do not
+claim deleted history removes upstream Codex data.
+
+Verify installed Codex App Server schema and supported thread restoration
+methods before implementing. Reopen genuine persisted Codex threads, not only
+UI transcripts. If unavailable, show history read-only and offer a new chat;
+do not silently substitute a fresh thread. Test real protocol with fake server
+transcripts. Choose one multi-thread App Server or bounded separate subprocesses
+based on tested protocol isolation; do not assume either is supported.
+Stream events off the GUI thread; route using immutable session/thread/turn/item
+identities plus process generation; never use current UI selection to route RPC.
+On restart/crash mark interrupted runs and approvals stale, never replay them.
+Recover history and assignments; do not automatically rerun old requests.
+
+Default to read-only for new sessions/startup. Workspace write requires explicit
+choice and clear indication. Prevent simultaneous turns that may mutate the
+same canonical working tree, including symlink aliases; allow separate
+repositories or verified isolated Git worktrees. Prefer reject/queue conflicts
+with explanation. Don't automatically create worktrees or change branches
+without consent. Independent tasks must not corrupt each other's state.
+
+## 6. Approval and security invariants
+
+All V1 safety rules remain mandatory. Consult V1 plan and actual code/tests.
+- Immutable approval binding includes session/thread/turn/item/RPC request ID,
+  process and paired connection generation, exact allowed decision and expiry.
+- Only a rendered, foreground, unlocked review for the selected chat may arm
+  hardware approval. Show exact command/cwd/reason/diff/permissions; if not
+  meaningful, show specialised review or reject unsupported request.
+- Require fresh down edge after review becomes actionable and all relevant held
+  keys released. Selecting/opening a chat, mode switching, reconnecting or
+  modifier release cannot approve anything. Approve key means approve once;
+  session approval remains an explicit UI option only when server allows it.
+- Four sessions may each have pending reviews, but only one hardware target is
+  armed at once. Review changing, selection changing, lock, disconnect, timeout,
+  resolved request, cancellation, modifier down and process restart invalidate
+  the hardware arm. Preserve existing two-minute expiry and lock-decline policy
+  for every outstanding real request, not just selected chat. Desktop review can
+  remain available on Pi loss under existing safeguards.
+- Stop targets only selected immutable running turn, never all sessions. No
+  automatic approval, shell macro approval, or arbitrary RPC from the Pi.
+- Audit each decision with request/session identity, source, time, outcome;
+  preserve V1 SQLite audit. Keep credentials and raw prompts out of audit by
+  default. Simulator events must not trigger real Codex approvals or turns.
+
+## 7. Implementation roadmap
+
+Implement small reviewable stages, each with automated tests and documentation.
+Prioritise safety routing before enabling real hardware on the new mappings.
+
+| Stage | Deliverable / acceptance |
+| --- | --- |
+| W1 | Parallel workspace shell and shared service lifecycle. Existing debug tests pass; toggle UI without second Pi connection or task interruption. |
+| W2 | Projects, SQLite history, drafts, search and actual Codex thread resume. Restart preserves history/assignments; failed resume is explicit. |
+| W3 | Four-slot session manager. Four independent fake turns run concurrently; selection, output, cancellation and errors isolated; fifth execution rejected; same-tree conflict blocked. |
+| W4 | Fixed input routing and approval safety. Slot gestures, selected review, legacy mapping preserved, no stale/cross-session approvals. Test before enabling hardware. |
+| W5 | Per-slot LED effects and momentary Music modifier. Restore current statuses; reuse Spotify; verify held/reconnect/lock races. |
+| W6 | Tray and Quick Command with global shortcut, draft persistence and focus restore. Works with no Pi and while tasks run. |
+| W7 | Push-to-talk adapter, recording lifecycle, editable transcription, explicit submit. Fake mic/transcription tests; privacy/error handling. |
+| W8 | Rich chat UX and developer features: streaming Markdown, file/screenshot attachments, diffs, prompt library, optional queue. No spare physical assignments without agreement. |
+| W9 | Regression and Windows installer polish, docs, physical acceptance. Run CI, package smoke tests and record actual hardware outcomes. |
+| H1 | Confirm key numbering/orientation and cap design, prototype, manufacture after owner approves layout. |
+
+Test every milestone, not only W9. Use the existing offline simulator and
+`desktop/tests/fake_app_server.py` as starting points. Extend fixtures rather
+than replacing regression coverage. Keep project dependencies minimal.
+
+## 8. Acceptance checklist
+
+- [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
+- [ ] Workspace opens independently of Debug; one tray icon and Pi listener.
+- [ ] Four concurrent turns in separate safe workspaces; fifth blocked.
+- [ ] Chats and drafts persist across restart; genuine thread continuation works.
+- [ ] Four slot assignments persist; no hidden automatic reassignment.
+- [ ] Quick Command targets correct chat, preserves drafts, restores focus.
+- [ ] Ask/Speak/Music occupy bottom row; two primary spares inert.
+- [ ] Music down/up, duplicate events, chords, disconnect, lost release, lock,
+      reconnect and mode transition tested; no accidental AI action.
+- [ ] All seven Spotify actions affect Spotify only, not other players.
+- [ ] Different simultaneous approvals cannot approve wrong chat/request.
+- [ ] Selection/double/long press, review render, stale event, modifier, reconnect,
+      lock, timeout and cancellation tests pass for four-session manager.
+- [ ] Stop interrupts only selected task; errors do not affect other sessions.
+- [ ] LEDs reflect independent real states and restore after Music release.
+- [ ] Dictation stops safely on release/disconnect and never auto-submits.
+- [ ] Windows package installs and runs on clean PC; startup optional.
+- [ ] Hardware tests on working Pi image recorded separately from simulated CI.
+
+Existing test commands (see desktop README for current details):
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m unittest discover -s desktop/tests -v
+python -m unittest discover -s keybow_net/tests -v
+python -m unittest discover -s pi/tests -v
+```
+
+Use existing GitHub Actions desktop-tests and windows-installer workflows;
+inspect actual CI outcomes and fix failures before merging implementation.
+Do not claim physical acceptance from CI alone.
+
+## 9. Explicit exclusions / open decisions
+
+No persistent layers, automatic foreground-app mapping, general macro engine,
+layer overlay, dedicated New Chat key, or automatic remapping of active chats.
+No Pi reflash by default. No forced migration away from V1 Debug.
+No new hardware beyond possible custom keycaps.
+
+Open proposals: exact physical media chords, LED colours/timing, gesture
+thresholds, UI theme details, global shortcut, transcription provider, Codex
+process topology, and optional future functions of Spare A/B. Keycap fabrication
+and live device testing require owner verification.
+
+## 10. Handoff prompt for the next chat
+
+Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
+in CDragu/keybow2040 main. Inspect current implementation and tests. Implement V2
+stage by stage, starting W1, preserving Debug Mode and the working Pi image.
+Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
+two unassigned primary spares and the momentary Spotify modifier. Maintain all
+approval safeguards. Write and run tests and update guides as each stage lands.
+Use GitHub CI for Windows builds and report actual results; commit reviewable
+changes and merge only after checks pass. Do not add persistent layers or
+unrequested spare-button features.
