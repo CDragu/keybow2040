@@ -38,7 +38,7 @@ channel.send.side_effect = lambda *args: client.stop.set()
 client.set_held({7})
 with patch('pi.bridge.socket.create_connection'), patch('pi.bridge.client_handshake', return_value=channel):
     client._run()
-channel.send.assert_called_once_with('snapshot', {'held': [7], 'capabilities': ['approval_keys_v2']})
+channel.send.assert_called_once_with('snapshot', {'held': [7], 'capabilities': ['approval_keys_v2', 'workspace_leds_v2']})
 status = Mock()
 status.frame.return_value = ((4, 5, 6),) * 12
 hardware = MockHardware()

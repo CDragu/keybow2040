@@ -66,6 +66,18 @@ working card and its private `wifi.conf` and `pi-pairing.json` when testing the
 new FAT32 package; do not upload those settings to GitHub. W4 hardware acceptance
 is still pending and must be checked separately from the automated build.
 
+### W5 LEDs and Music update (2026-12-07)
+
+This build additionally advertises `workspace_leds_v2`. With the W5 desktop,
+each conversation slot shows its own live state: idle neutral, working blue,
+review amber, unread completion green and error red. Hold Music (2) for the
+green Spotify controls; release restores current task statuses. The Windows
+desktop owns all media/AI routing; the Pi only sends authenticated key edges
+and renders bounded display state. It receives no prompts or chat identities.
+Old desktops continue to use the legacy effects. Disconnect or Debug clears
+Workspace display state. The existing GPIO/WPA/startup diagnostics and private
+configuration formats are preserved; physical acceptance remains pending.
+
 ### Build outputs
 
 The experimental GitHub Actions workflow runs the tests, builds the ARMv6
