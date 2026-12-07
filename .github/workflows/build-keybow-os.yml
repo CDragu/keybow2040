@@ -3,10 +3,14 @@ on:
   push:
     paths:
       - 'os/**'
+      - 'pi/**'
+      - 'keybow_net/**'
       - '.github/workflows/build-keybow-os.yml'
   pull_request:
     paths:
       - 'os/**'
+      - 'pi/**'
+      - 'keybow_net/**'
       - '.github/workflows/build-keybow-os.yml'
   workflow_dispatch:
 permissions:

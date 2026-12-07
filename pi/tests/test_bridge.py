@@ -123,6 +123,53 @@ class BridgeTests(unittest.TestCase):
         self.bridge.tick()
         self.assertEqual(len(self.client.sent), count)
 
+    def test_workspace_mapping_tags_only_fresh_7_8_and_keeps_legacy_default(self):
+        self.clock.advance()
+        self.hw.emit(7,True)  # held before the review: cannot acquire its token
+        self.bridge.tick()
+        self.client.events.put(('state',1,{'phase':'approval','arm':'v2',
+            'approval_keys':[7,8],'cue':None,'cue_id':2}))
+        self.bridge.tick()
+        self.clock.advance()
+        self.hw.emit(7,True)
+        self.hw.emit(8,True)
+        self.hw.emit(0,True)
+        self.bridge.tick()
+        self.assertIn((8,True,'v2',1),self.client.sent)
+        self.assertIn((0,True,None,1),self.client.sent)
+        self.clock.advance()
+        self.hw.emit(7,False)
+        self.bridge.tick()
+        self.clock.advance()
+        self.hw.emit(7,True)
+        self.bridge.tick()
+        self.assertEqual(self.client.sent[-1],(7,True,'v2',1))
+        self.assertEqual(self.bridge.effects.approval_keys,(7,8))
+        self.arm('legacy',3)
+        self.assertEqual(self.bridge.approval_keys,(0,1,2))
+        self.clock.advance()
+        self.hw.emit(0,False)
+        self.bridge.tick()
+        self.clock.advance()
+        self.hw.emit(0,True)
+        self.bridge.tick()
+        self.assertEqual(self.client.sent[-1],(0,True,'legacy',1))
+
+    def test_same_token_mapping_change_rejects_queued_edges_and_malformed_map(self):
+        from pi.bridge import PiClient
+        from keybow_net.protocol import ProtocolError
+        self.arm('same')
+        self.clock.advance()
+        self.hw.emit(7,True)
+        self.clock.advance()
+        self.client.events.put(('state',1,{'phase':'approval','arm':'same',
+            'approval_keys':[7,8],'cue':None,'cue_id':2}))
+        self.bridge.tick()
+        self.assertEqual(self.client.sent[-1],(7,True,None,1))
+        with self.assertRaises(ProtocolError):
+            PiClient._validate_state({'phase':'approval','arm':'same','approval_keys':[4,5],
+                                      'cue':None,'cue_id':2})
+
     def test_led_and_event_cues(self):
         self.client.events.put(("state", 1, {
             "phase": "completed", "arm": None,

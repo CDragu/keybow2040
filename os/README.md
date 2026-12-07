@@ -50,6 +50,24 @@ installed binary parser before packaging.
 
 ## GitHub build
 
+### W4 bridge update (2026-12-07)
+
+The OS build includes the Windows Workspace W4 bridge capability
+`approval_keys_v2`. A W4 desktop can select fixed approval keys 7 (approve once)
+and 8 (decline), with fresh device-side press tokens and matching review LEDs.
+Older desktops retain the original 0/1/2 approval mapping automatically. Keys
+held before a review is armed, queued old edges and mapping changes cannot gain
+a new approval token.
+
+This update keeps the existing GPIO compatibility patch, WPA control interface,
+startup LEDs, bounded failure reports, boot configuration and pairing format.
+The build contains no real Wi-Fi or pairing settings. Retain a copy of your
+working card and its private `wifi.conf` and `pi-pairing.json` when testing the
+new FAT32 package; do not upload those settings to GitHub. W4 hardware acceptance
+is still pending and must be checked separately from the automated build.
+
+### Build outputs
+
 The experimental GitHub Actions workflow runs the tests, builds the ARMv6
 system, checks the rootfs, collects Buildroot legal-info, and packages the boot
 files. Its outputs are:

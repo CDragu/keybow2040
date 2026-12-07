@@ -83,7 +83,7 @@ class PiClient:
                     self.connected = True
                     with self.held_lock:
                         initial_held = sorted(self.held)
-                    channel.send("snapshot", {"held": initial_held})
+                    channel.send("snapshot", {"held": initial_held, "capabilities": ["approval_keys_v2"]})
                     self._emit(("connected", connected_epoch))
                     last_ping = 0.0
                     while not self.stop.is_set():
@@ -131,6 +131,9 @@ class PiClient:
 
     @staticmethod
     def _validate_state(body):
+        keys = body.get('approval_keys', [0,1,2])
+        if not isinstance(keys, list) or any(type(k) is not int for k in keys) or keys not in ([0,1,2], [7,8]):
+            raise ProtocolError('Unsupported approval key mapping.')
         if (body.get("phase") not in PALETTES or
                 (body.get("arm") is not None and
                  (not isinstance(body.get("arm"), str) or len(body["arm"]) > 80)) or
@@ -158,6 +161,7 @@ class PiBridge:
         self.edges = queue.SimpleQueue()
         self.held = set()
         self.armed_ready = set()
+        self.approval_keys = (0,1,2)
         self.arm = None
         self.arm_since = float("inf")
         self.active_epoch = 0
@@ -197,8 +201,11 @@ class PiBridge:
             self.state_synced = True
             state = data[0]
             self.effects.set_phase(state["phase"], now)
+            keys = tuple(state.get('approval_keys', [0,1,2]))
             new_arm = state.get("arm") if state["phase"] == "approval" else None
-            if new_arm != self.arm:
+            self.effects.approval_keys = keys
+            if new_arm != self.arm or keys != self.approval_keys:
+                self.approval_keys = keys
                 self.arm = new_arm
                 self.arm_since = now
                 # Keys held before arming must be released and pressed again.
@@ -230,10 +237,10 @@ class PiBridge:
                 continue
             if pressed:
                 self.held.add(index)
-                valid_arm = (index in (0, 1, 2) and self.arm is not None
+                valid_arm = (index in self.approval_keys and self.arm is not None
                              and when > self.arm_since
                              and index in self.armed_ready)
-                if index in (0, 1, 2) and self.arm is not None:
+                if index in self.approval_keys and self.arm is not None:
                     self.armed_ready.discard(index)
                 tag = self.arm if valid_arm else None
             else:
