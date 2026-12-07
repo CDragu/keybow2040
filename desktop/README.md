@@ -4,6 +4,34 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
+## V2 Workspace preview (W1)
+
+The app opens **Workspace**, a compact view of the current Debug session's
+project, prompt, streamed response, backend, policy and connection status.
+Choose **Open Debug Mode** for the complete original UI, including simulator,
+real Codex, virtual keypad, pairing, Spotify and Settings. From Debug, choose
+**View → Open Workspace** to return. Both views share the same session, backend,
+Spotify worker, approval authority, tray icon and Pi listener. Switching does
+not restart or interrupt a task. Launching the app again activates the existing
+instance instead of starting another listener.
+
+This is the first milestone: Workspace is a read-only preview. Send prompts and
+review approvals in Debug. Persistent projects/chats and genuine thread resume
+are W2; four concurrent slots are W3. Workspace's new physical mappings remain
+disabled until W4 safety tests pass. No Pi update or reflash is needed.
+
+Debug retains keys 0–4 for Codex and 5–11 for Spotify, including Spotify in the
+background while Debug is the active mode. Workspace suppresses all physical
+key actions. Switching disarms approvals, discards queued gestures, and requires
+held keys to be released and freshly pressed. A pending Debug review or held
+virtual key defers switching with an explanation in Debug's status bar. A review
+that arrives while Workspace is open shows a notice; open Debug to review it.
+
+On Windows, closing either window hides it to the shared tray. The tray offers
+**Open Workspace**, **Debug Mode**, and **Quit**. Quit asks before stopping an
+active turn or approval. Without a tray, closing the window exits with the same
+confirmation. Quick Command, global shortcut and dictation follow in W6–W7.
+
 ## Spotify controls
 
 The spare keys control the **Spotify desktop app on Windows** through both the

@@ -10,26 +10,25 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QTimer, QUrl, Qt
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame,
     QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QMainWindow,
-    QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSystemTrayIcon, QVBoxLayout,
+    QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
     QScrollArea, QWidget,
 )
 
 from desktop.audit import ApprovalAudit
 from desktop.codex_cli import find_codex, start_login
-from desktop.settings import DesktopSettings, SETTINGS_FILE, pair_device
+from desktop.settings import SETTINGS_FILE, pair_device
+from desktop.application import ApplicationController
+from desktop.instance import DesktopInstance
 from desktop.windows_session import (
     SESSION_LOCKED, SESSION_UNLOCKED, WM_WTSSESSION_CHANGE, WindowsSession,
 )
-from desktop.core import KEY_LABELS, TERMINAL, Phase, SessionController
-from desktop.codex_backend import CodexBackend
-from desktop.simulator import SCENARIOS, SimulatedCodex
-from desktop.spotify import SPOTIFY_KEYS, SpotifyController, windows_control
-from desktop.pi_server import KeybowServer
-from keybow_net.effects import LightEngine
+from desktop.core import KEY_LABELS, TERMINAL, Phase
+from desktop.simulator import SCENARIOS
+from desktop.spotify import SPOTIFY_KEYS, windows_control
 from keybow_net.pairing import CONFIG_DIR
 
 
@@ -91,28 +90,16 @@ def button(text, style=None):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, *, audit=None, settings_file=None, spotify=None):
+    def __init__(self, *, audit=None, settings_file=None, spotify=None, controller=None):
         super().__init__()
         self._window_session = None
         self._session_locked = False
-        self.spotify = spotify if spotify is not None else SpotifyController()
+        self.controller = controller if controller is not None else ApplicationController(
+            audit=audit, settings_file=settings_file, spotify=spotify)
         self._approval_paint_pending = None
         self._pressed_approvals = {}
-        self._settings_file = settings_file
-        try:
-            self.settings = DesktopSettings.load(settings_file) if settings_file else DesktopSettings()
-            settings_error = ""
-        except (OSError, ValueError) as exc:
-            self.settings = DesktopSettings()
-            self._settings_file = None
-            settings_error = f"Preferences could not be read. Changes will apply for this run: {exc}"
-        home_project = str(Path.home()) if settings_file else None
-        self.session = SessionController(self.settings.project or home_project)
-        self.backend = SimulatedCodex(self.session)
-        self.real_backend = CodexBackend(self.session, audit=audit)
-        self.mode = self.settings.backend
-        self._configure_codex()
-        self.keybow_server = KeybowServer()
+        self.settings = self.controller.settings
+        self._settings_file = self.controller.settings_file
         self._physical_epoch = 0
         self._physical_snapshot = False
         self._physical_held = set()
@@ -124,36 +111,59 @@ class MainWindow(QMainWindow):
         self._cue = None
         self._cue_id = 0
         self._last_link_error = ""
-        self.lights = LightEngine(time.monotonic())
         self.session.subscribe(self.render)
         self._shown_key = None
         self._last_history_count = 0
-        self._tray = None
         self.setWindowTitle("Keybow Codex • Simulator / Real Codex")
         self.setMinimumSize(1000, 670)
         self.resize(1240, 810)
         self.setStyleSheet(STYLE)
         self._build()
         self._make_menu()
-        self._make_tray()
         self._window_session = WindowsSession(self.winId())
         if sys.platform == "win32" and not self._window_session.registered:
             self.session._emit("Windows session monitoring unavailable. Approval controls are disabled.")
-        if settings_error:
-            self.session._emit(settings_error)
+        if self.controller.settings_error:
+            self.session._emit(self.controller.settings_error)
         self.render()
-        self.led_timer = QTimer(self)
-        self.led_timer.setInterval(80)
-        self.led_timer.timeout.connect(self.paint_leds)
-        self.led_timer.start()
-        self.codex_timer = QTimer(self)
-        self.codex_timer.setInterval(40)
-        self.codex_timer.timeout.connect(self.real_backend.poll)
-        self.codex_timer.start()
-        self.link_timer = QTimer(self)
-        self.link_timer.setInterval(40)
-        self.link_timer.timeout.connect(self._poll_link)
-        self.link_timer.start()
+        self.controller.attach_debug(self)
+
+    # Compatibility properties preserve the original Debug test/UI contracts.
+    @property
+    def session(self):
+        return self.controller.session
+
+    @property
+    def backend(self):
+        return self.controller.backend
+
+    @property
+    def real_backend(self):
+        return self.controller.real_backend
+
+    @property
+    def spotify(self):
+        return self.controller.spotify
+
+    @property
+    def lights(self):
+        return self.controller.lights
+
+    @property
+    def keybow_server(self):
+        return self.controller.keybow_server
+
+    @keybow_server.setter
+    def keybow_server(self, value):
+        self.controller.keybow_server = value
+
+    @property
+    def mode(self):
+        return self.controller.mode
+
+    @mode.setter
+    def mode(self, value):
+        self.controller.mode = value
 
     def _build(self):
         root = QWidget()
@@ -367,6 +377,9 @@ class MainWindow(QMainWindow):
         self.render()
 
     def _make_menu(self):
+        view = self.menuBar().addMenu("View")
+        view.addAction("Open Workspace", self.controller.show_workspace)
+        self.statusBar().showMessage("Debug Mode · Legacy physical mapping (0–4 Codex, 5–11 Spotify)")
         settings = self.menuBar().addMenu("Settings")
         self._cli_action = settings.addAction("Choose Codex CLI…", self._choose_codex)
         if sys.platform == "win32":
@@ -452,37 +465,8 @@ class MainWindow(QMainWindow):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(CONFIG_DIR)))
 
-    def _make_tray(self):
-        if not QSystemTrayIcon.isSystemTrayAvailable():
-            return
-        pixmap = QPixmap(32, 32)
-        pixmap.fill(Qt.transparent)
-        painter = QPainter(pixmap)
-        painter.setBrush(QColor("#11A5C2"))
-        painter.setPen(Qt.NoPen)
-        painter.drawRoundedRect(2, 2, 28, 28, 7, 7)
-        painter.setBrush(QColor("#07111D"))
-        for x in (8, 16, 24):
-            for y in (8, 16, 24):
-                painter.drawEllipse(x - 2, y - 2, 4, 4)
-        painter.end()
-        menu = QMenu(self)
-        show_action = QAction("Show Keybow desktop", self)
-        show_action.triggered.connect(self._show_from_tray)
-        quit_action = QAction("Quit", self)
-        quit_action.triggered.connect(self.close)
-        menu.addAction(show_action)
-        menu.addAction(quit_action)
-        self._tray = QSystemTrayIcon(QIcon(pixmap), self)
-        self._tray.setToolTip("Keybow Codex Desktop")
-        self._tray.setContextMenu(menu)
-        self._tray.activated.connect(lambda _: self._show_from_tray())
-        self._tray.show()
-
     def _show_from_tray(self):
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
+        self.controller.show_debug()
 
     def choose_project(self):
         directory = QFileDialog.getExistingDirectory(
@@ -507,7 +491,8 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(850, lambda: self._auto_advance(run_id))
 
     def _auto_advance(self, run_id):
-        if self.session.run_id == run_id and self.session.phase == Phase.WORKING:
+        if (not self.controller.closed and self.session.run_id == run_id
+                and self.session.phase == Phase.WORKING):
             self.advance()
 
     def advance(self):
@@ -524,7 +509,8 @@ class MainWindow(QMainWindow):
             choice, self._pressed_approvals.pop(widget, None), source))
 
     def _review_visible(self):
-        return (not self._session_locked and self.isVisible() and not self.isMinimized()
+        return (self.controller.interface == "debug" and not self._session_locked
+                and self.isVisible() and not self.isMinimized()
                 and self.isActiveWindow() and self.approval_card.isVisible()
                 and not self.approval_card.visibleRegion().isEmpty()
                 and self._window_session is not None and self._window_session.is_foreground())
@@ -596,6 +582,8 @@ class MainWindow(QMainWindow):
             self._schedule_auto()
 
     def press_virtual(self, index, source="virtual key"):
+        if self.controller.interface != "debug" or self.controller.closed:
+            return
         if index in SPOTIFY_KEYS:
             if not self._session_locked and self.spotify.submit(index):
                 self.spotify_status.setText(f"Sending: {SPOTIFY_KEYS[index][1]}…")
@@ -813,9 +801,12 @@ class MainWindow(QMainWindow):
                     self._physical_held.discard(index)
                 self._update_visual_holds()
                 if not pressed:
+                    self.controller._blocked_keys.discard(index)
                     if (index in (0, 1, 2) and self._ambiguous_chord
                             and not (self._physical_held & {0, 1, 2})):
                         self._ambiguous_chord = False
+                    continue
+                if not self.controller.physical_allowed(index, received):
                     continue
                 if index in (0, 1, 2):
                     identity = self._physical_arm_identity
@@ -926,14 +917,7 @@ class MainWindow(QMainWindow):
             )
 
     def closeEvent(self, event):
-        self.spotify.close()
-        self.keybow_server.close()
-        self.real_backend.close()
-        if self._window_session:
-            self._window_session.close()
-        if self._tray:
-            self._tray.hide()
-        super().closeEvent(event)
+        self.controller.window_close(self, event)
 
 
 def main():
@@ -945,13 +929,37 @@ def main():
             worker.submit(windows_control, "check").result(timeout=8)
     app = QApplication(sys.argv[:1] if smoke_test else sys.argv)
     app.setApplicationName("Keybow Codex Desktop")
+    instance = None
+    if not smoke_test:
+        try:
+            instance = DesktopInstance()
+            if not instance.acquire():
+                return 0
+        except (OSError, RuntimeError) as exc:
+            QMessageBox.warning(None, "Keybow startup", str(exc))
+            return 1
     window = MainWindow(
         audit=None if smoke_test else ApprovalAudit(),
         settings_file=None if smoke_test else SETTINGS_FILE)
-    window.show()
+    controller = window.controller
+    controller.managed = True
+    app.aboutToQuit.connect(controller.shutdown)
+    controller.show_workspace()
+    if instance:
+        instance.activated.connect(lambda: controller.show_debug()
+                                   if controller.session.phase == Phase.APPROVAL
+                                   else controller.show_workspace())
     if smoke_test:
-        QTimer.singleShot(0, window, window.close)
-    return app.exec()
+        # Exercise both packaged views and shared lifecycle without external I/O.
+        controller.show_debug()
+        controller.show_workspace()
+        QTimer.singleShot(0, app.quit)
+    try:
+        return app.exec()
+    finally:
+        controller.shutdown()
+        if instance:
+            instance.close()
 
 
 if __name__ == "__main__":

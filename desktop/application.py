@@ -1,0 +1,207 @@
+"""Shared desktop services and view lifecycle (V2 W1).
+
+The legacy Debug view remains the review/physical-routing adapter until W4.
+Hiding or switching views never constructs another backend, worker or Pi link.
+"""
+from pathlib import Path
+import time
+
+from PySide6.QtCore import QObject, QTimer, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+
+from desktop.codex_backend import CodexBackend
+from desktop.core import Phase, SessionController
+from desktop.pi_server import KeybowServer
+from desktop.settings import DesktopSettings
+from desktop.simulator import SimulatedCodex
+from desktop.spotify import SpotifyController
+from keybow_net.effects import LightEngine
+
+
+class ApplicationController(QObject):
+    changed = Signal()
+
+    def __init__(self, *, audit=None, settings_file=None, spotify=None):
+        super().__init__()
+        self.settings_file = settings_file
+        self.settings_error = ""
+        try:
+            self.settings = (DesktopSettings.load(settings_file)
+                             if settings_file else DesktopSettings())
+        except (OSError, ValueError) as exc:
+            self.settings = DesktopSettings()
+            self.settings_file = None
+            self.settings_error = f"Preferences could not be read. Changes will apply for this run: {exc}"
+        home = str(Path.home()) if settings_file else None
+        self.session = SessionController(self.settings.project or home)
+        self.backend = SimulatedCodex(self.session)
+        self.real_backend = CodexBackend(self.session, audit=audit)
+        path = self.settings.codex_path
+        self.real_backend.command = [path, "app-server"] if path else None
+        self.mode = self.settings.backend
+        self.spotify = spotify if spotify is not None else SpotifyController()
+        self.keybow_server = KeybowServer()
+        self.lights = LightEngine(time.monotonic())
+        self.debug = None
+        self.workspace = None
+        self.interface = "debug"
+        self.managed = False
+        self.closed = False
+        self.tray = None
+        self.tray_menu = None
+        self._mapping_since = 0
+        self._blocked_keys = set()
+        self.session.subscribe(self.changed.emit)
+        self.timers = []
+
+    def attach_debug(self, window):
+        if self.debug is not None:
+            raise RuntimeError("Only one Debug adapter may own the shared services.")
+        self.debug = window
+        # These callbacks deliberately use current service references, including
+        # injected test transports, rather than capturing a replaced service.
+        for interval, callback in (
+                (80, window.paint_leds),
+                (40, lambda: self.real_backend.poll()),
+                (40, self._poll_link)):
+            timer = QTimer(self)
+            timer.setInterval(interval)
+            timer.timeout.connect(callback)
+            timer.start()
+            self.timers.append(timer)
+        self._make_tray()
+
+    def _poll_link(self):
+        self.debug._poll_link()
+        self.changed.emit()  # connection/status changes need not emit session events
+
+    def physical_allowed(self, index, received):
+        return (self.interface == "debug" and index not in self._blocked_keys
+                and (not received or received[0] >= self._mapping_since))
+
+    def _switch(self, interface):
+        if self.closed:
+            return False
+        # Do not hide an outstanding review, or switch while a virtual gesture
+        # is in progress. No request is declined or turn interrupted here.
+        if interface != self.interface and (
+                (self.interface == "debug" and self.session.phase == Phase.APPROVAL)
+                or self.debug._virtual_held):
+            self.debug.statusBar().showMessage(
+                "Finish the pending review and release virtual keys before switching views.")
+            return False
+        if interface != self.interface:
+            previous_interface = self.interface
+            self.interface = "workspace"  # suppress all actions while draining
+            self.debug._forget_presentation()
+            self.debug._poll_link()
+            if not self.keybow_server.events.empty():
+                self.interface = previous_interface
+                self.debug.statusBar().showMessage("Pi events are still arriving. Try switching again.")
+                return False
+            self._blocked_keys = set(self.debug._physical_held)
+            self._mapping_since = time.monotonic()
+            self.interface = interface
+        self.debug._forget_presentation()
+        self.changed.emit()
+        return True
+
+    def show_workspace(self):
+        if not self._switch("workspace"):
+            return False
+        if self.workspace is None:
+            from desktop.workspace import WorkspaceWindow
+            self.workspace = WorkspaceWindow(self)
+        self.managed = True
+        self.debug.hide()
+        self._show(self.workspace)
+        return True
+
+    def show_debug(self):
+        if not self._switch("debug"):
+            return False
+        if self.workspace:
+            self.workspace.hide()
+        self._show(self.debug)
+        return True
+
+    @staticmethod
+    def _show(window):
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+
+    def window_close(self, window, event):
+        if self.closed:
+            event.accept()
+        elif self.managed and self.tray:
+            window.hide()
+            event.ignore()
+        elif self.managed:
+            if self.request_quit(window):
+                event.accept()
+            else:
+                event.ignore()
+        else:  # standalone V1 view / existing tests
+            self.shutdown()
+            event.accept()
+
+    def request_quit(self, parent=None):
+        if self.session.phase in (Phase.WORKING, Phase.APPROVAL):
+            result = QMessageBox.question(
+                parent or self.debug, "Quit Keybow?",
+                "A turn or approval is still active. Stop it and quit?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if result != QMessageBox.Yes:
+                return False
+        self.shutdown()
+        QApplication.instance().quit()
+        return True
+
+    def shutdown(self):
+        if self.closed:
+            return
+        self.closed = True
+        for timer in self.timers:
+            timer.stop()
+        self.debug._forget_presentation()
+        self.spotify.close()
+        self.keybow_server.close()
+        self.real_backend.close()
+        if self.debug._window_session:
+            self.debug._window_session.close()
+        if self.tray:
+            self.tray.hide()
+        for window in (self.debug, self.workspace):
+            if window:
+                window.hide()
+
+    def _make_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        pixmap = QPixmap(32, 32)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setBrush(QColor("#11A5C2"))
+        painter.setPen(Qt.NoPen)
+        painter.drawRoundedRect(2, 2, 28, 28, 7, 7)
+        painter.setBrush(QColor("#07111D"))
+        for x in (8, 16, 24):
+            for y in (8, 16, 24):
+                painter.drawEllipse(x - 2, y - 2, 4, 4)
+        painter.end()
+        self.tray_menu = QMenu()
+        for name, callback in (("Open Workspace", self.show_workspace),
+                               ("Debug Mode", self.show_debug),
+                               ("Quit", self.request_quit)):
+            action = QAction(name, self)
+            action.triggered.connect(lambda _checked=False, cb=callback: cb())
+            self.tray_menu.addAction(action)
+        self.tray = QSystemTrayIcon(QIcon(pixmap), self)
+        self.tray.setToolTip("Keybow Codex Desktop")
+        self.tray.setContextMenu(self.tray_menu)
+        self.tray.activated.connect(
+            lambda reason: self.show_workspace()
+            if reason == QSystemTrayIcon.Trigger else None)
+        self.tray.show()

@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **Agreed product direction; implementation not started.**
+Status: **W1 implemented; W2 next. Windows CI and physical acceptance recorded below.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -268,10 +268,38 @@ Test every milestone, not only W9. Use the existing offline simulator and
 `desktop/tests/fake_app_server.py` as starting points. Extend fixtures rather
 than replacing regression coverage. Keep project dependencies minimal.
 
+### W1 implementation record (2026-12-07)
+
+- `desktop/application.py` owns the shared services, polling timers, single tray
+  and lifecycle. `desktop/app.py` remains the complete legacy Debug review and
+  physical-routing adapter until W4; compatibility properties retain V1 tests.
+- `desktop/workspace.py` provides a separate read-only shell showing the current
+  Debug project, prompt, actual streamed output, policy and status. Persistent
+  chat controls deliberately await W2; concurrent sessions await W3.
+- `desktop/instance.py` guards application startup per user and activates the
+  existing process through a local socket. No second set of services is created.
+- Switching preserves running tasks, drains queued physical input with actions
+  suppressed, disarms the review and requires held keys to be released. Debug
+  retains its legacy mapping; Workspace physical actions are disabled until W4.
+  Pending Debug reviews and virtual gestures defer switching. A request arriving
+  in Workspace can always be opened in Debug for review.
+- Closing hides to the shared tray; explicit Quit confirms active work, stops
+  timers and closes workers once. Installed-package smoke now exercises both
+  views and shutdown. No Pi OS, firmware, network protocol or image changes.
+- Tests cover fake real-protocol output/completion while Debug is hidden, repeated
+  switches, service identity, pending review transitions, held/queued/stale keys,
+  close-to-tray, cancelled Quit, idempotent shutdown and local instance activation.
+  GitHub Actions runs the new UI/instance tests on Windows as well as the full
+  existing Linux offscreen suite; the installer workflow retains install/launch/
+  startup-shortcut/uninstall verification.
+- Physical acceptance remains pending: verify switching while a Pi is connected,
+  the legacy background Spotify mapping, Windows lock, and tray behavior on the
+  owner's Windows desktop. This milestone does not establish W9 acceptance.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
-- [ ] Workspace opens independently of Debug; one tray icon and Pi listener.
+- [x] Workspace opens independently of Debug; one tray icon and Pi listener (W1; automated coverage).
 - [ ] Four concurrent turns in separate safe workspaces; fifth blocked.
 - [ ] Chats and drafts persist across restart; genuine thread continuation works.
 - [ ] Four slot assignments persist; no hidden automatic reassignment.
