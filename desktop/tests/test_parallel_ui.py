@@ -1,3 +1,4 @@
+from contextlib import closing
 """W3 concurrent execution, process isolation, reviews and selection regressions."""
 import os
 from pathlib import Path
@@ -207,7 +208,7 @@ class ParallelWorkspaceTests(unittest.TestCase):
         for _,runtime,wire,_ in contexts[1:]:
             self.assertIn((55,{'decision':'decline'}), wire.responses)
             self.assertIsNone(runtime.session.presented)
-        with sqlite3.connect(self.root/'audit.sqlite3') as db:
+        with closing(sqlite3.connect(self.root/'audit.sqlite3')) as db:
             sessions = {row[0] for row in db.execute('SELECT DISTINCT session_id FROM approval_events')}
         self.assertEqual(sessions,{runtime.session.identity for _,runtime,_,_ in contexts})
 
