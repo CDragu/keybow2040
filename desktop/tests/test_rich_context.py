@@ -144,6 +144,8 @@ class RichBackendTests(unittest.TestCase):
         self.assertEqual(session.output,'**Hello**\n\n```py\nprint(1)\n```')
         session.set_diff('x'*200001)
         self.assertIn('truncated',session.diff)
+        session.activity('long','commandExecution','completed','long output','x'*4001)
+        self.assertIn('truncated',session.activities[-1]['detail'])
 
 
 if __name__ == '__main__': unittest.main()

@@ -85,7 +85,7 @@ class SessionController:
 
     def activity(self, item_id, kind, status, summary, detail):
         record = {'id':str(item_id)[:128], 'kind':kind, 'status':str(status)[:40],
-                  'summary':str(summary)[:240], 'detail':str(detail)[:4000]}
+                  'summary':str(summary)[:240], 'detail':str(detail)[:4000] + ('\n[Detail truncated at 4,000 characters]' if len(str(detail)) > 4000 else '')}
         self.activities = [a for a in self.activities if a['id'] != record['id']]
         self.activities.append(record)
         self.activities = self.activities[-50:]

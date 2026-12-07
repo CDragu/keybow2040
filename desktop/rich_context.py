@@ -325,6 +325,7 @@ class ActivityDialog(QDialog):
         self.attachments = QComboBox(); self.attachments.currentIndexChanged.connect(self.view_attachment)
         layout.addWidget(self.attachments)
         self.activity = QTreeWidget(); self.activity.setHeaderLabels(['Tool / status','Reported action'])
+        self.activity.setColumnWidth(0,250)
         layout.addWidget(self.activity,1)
         self.diff = QPlainTextEdit(); self.diff.setReadOnly(True); self.diff.setAccessibleName('Reported unified diff')
         self.diff.setLineWrapMode(QPlainTextEdit.NoWrap)
