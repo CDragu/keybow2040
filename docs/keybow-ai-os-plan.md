@@ -1,6 +1,8 @@
 # Keybow AI OS — minimal Wi-Fi-enabled firmware design
 
-**Status:** Proposed; implementation not started by this document.  
+**Status:** Experimental implementation; the custom OS builds with startup LEDs,
+Wi-Fi and bridge support. FAT32 packaging is implemented for CI verification;
+physical boot and hardware acceptance are pending.
 **Date:** 2026-12-01  
 **Target:** Original Pimoroni 12-key Keybow with Raspberry Pi Zero WH (ARMv6, 32-bit), not the 16-key RP2040 Keybow 2040.
 
@@ -145,9 +147,9 @@ Only one component should own GPIO and LEDs at a time. Initialize the hardware a
 | 4. Wi-Fi connected | All 12 keys briefly green | Associated and acquired a valid local IP address |
 | 5. Desktop connecting | Dim amber breathing | Network ready, Windows listener not yet authenticated |
 | 6. Desktop connected | All 12 keys cyan briefly, then existing app effects | Authenticated protocol handshake and initial state sync complete |
-| Failure | Red flashes, coded by stage, then bounded retry | Configuration, driver, authentication or DHCP failure |
+| Failure | N steady red keys for error code N; bounded retry continues | Configuration, driver, authentication or DHCP failure |
 
-Distinguish missing or invalid configuration, Wi-Fi authentication failure, association timeout, DHCP timeout, desktop unreachable and desktop authentication rejected. Assign documented distinct flash counts or patterns and show them in the release README. Do not use the same success pattern for merely associating with the access point and obtaining an IP address. Do not claim desktop readiness until authentication and state sync succeed. Existing offline amber breathing and reconnect green sweep may be retained after startup.
+Distinguish missing or invalid configuration, Wi-Fi authentication failure, association timeout, DHCP timeout, desktop unreachable and desktop authentication rejected. Use the documented number of steadily lit red keys for each error, filling logical keys 0 upwards; unused keys stay off. Do not use the same success pattern for merely associating with the access point and obtaining an IP address. Do not claim desktop readiness until authentication and state sync succeed. Existing offline amber breathing and reconnect green sweep may be retained after startup.
 
 Network/boot diagnostic state must not be confused with a red Codex approval card. Disable physical approvals until the existing authenticated, foreground-only arming conditions are met. Use moderate brightness, bounded timeouts and avoid blocking key handling for LED animation.
 
@@ -222,7 +224,11 @@ Use GitHub Actions on Linux to build the ARMv6 image, run existing application t
 | OS6 | Optional USB HID offline mode and optional mDNS/discovery improvements | Ordinary configured USB macros work without Wi-Fi; no stale approvals or duplicate actions; existing Wi-Fi behavior unchanged |
 | OS7 | Hardware acceptance, timing and memory measurements, release and migration decision | Validated on original Pi Zero WH and Windows; only then consider making the new OS the recommended install |
 
-**Start in the next implementation chat with OS1.** Read this document, the Pi hardware guide, pairing document, current bridge and relevant tests. Inspect the repository before writing code; create and test the smallest reproducible Buildroot/ZIP baseline, then commit the implementation. Do not claim successful physical boot until verified on the device. Do not remove the Raspberry Pi OS Lite path.
+**Current handoff:** Verify the FAT32 packaging build, then test a spare card on
+the original Pi Zero W/WH. Record first LED, Wi-Fi/IP and desktop connection
+timing and exercise all 12 keys, reconnects and steady red-key error codes. Do not claim
+successful physical boot until verified on the device. Preserve the existing
+implementation while the custom OS is being validated.
 
 ### Required tests and acceptance checklist
 

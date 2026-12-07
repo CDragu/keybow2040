@@ -1,0 +1,29 @@
+Subject: [PATCH] pinctrl: bcm2835: retain zero-based GPIOs for legacy Keybow
+
+This image targets the original Pi Zero W/WH Keybow and vendors the original
+Pimoroni adapter using RPi.GPIO 0.7.1. Its event backend exports BCM pin numbers
+directly through GPIO sysfs. The pinned 6.6 kernel dynamically allocates a
+high GPIO base, so GPIO.add_event_detect cannot export those pin numbers and
+bridge initialization fails.
+
+Restore the BCM2835 chip's legacy zero-based range for this dedicated image.
+Do not change the BCM2711 chip. This is a compatibility measure for the
+existing adapter, not a general recommendation for new GPIO applications.
+
+Upstream-Status: Inappropriate [dedicated legacy-board compatibility]
+---
+ drivers/pinctrl/bcm/pinctrl-bcm2835.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/pinctrl/bcm/pinctrl-bcm2835.c b/drivers/pinctrl/bcm/pinctrl-bcm2835.c
+--- a/drivers/pinctrl/bcm/pinctrl-bcm2835.c
++++ b/drivers/pinctrl/bcm/pinctrl-bcm2835.c
+@@ -391,7 +391,7 @@ static const struct gpio_chip bcm2835_gpio_chip = {
+ 	.get = bcm2835_gpio_get,
+ 	.set = bcm2835_gpio_set,
+ 	.set_config = gpiochip_generic_config,
+-	.base = -1,
++	.base = 0,
+ 	.ngpio = BCM2835_NUM_GPIOS,
+ 	.can_sleep = false,
+ 	.add_pin_ranges = bcm2835_add_pin_ranges_fallback,
