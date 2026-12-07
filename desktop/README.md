@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace preview (W1)
+## V2 Workspace preview (W1 + W1.5)
 
 The app opens **Workspace**, a compact view of the current Debug session's
 project, prompt, streamed response, backend, policy and connection status.
@@ -14,6 +14,13 @@ real Codex, virtual keypad, pairing, Spotify and Settings. From Debug, choose
 Spotify worker, approval authority, tray icon and Pi listener. Switching does
 not restart or interrupt a task. Launching the app again activates the existing
 instance instead of starting another listener.
+
+Workspace uses a spring Aero theme: pale sky/mint colours, softly layered white
+panels, glossy rounded controls and a small daisy accent. Its readable typeface
+prefers Segoe UI Variable Text / Segoe UI on Windows, with installed system
+fallbacks. No font download or native transparency setup is needed. Debug retains
+its original dark appearance. Keyboard focus stays visible and approval notices
+use text as well as amber colour.
 
 This is the first milestone: Workspace is a read-only preview. Send prompts and
 review approvals in Debug. Persistent projects/chats and genuine thread resume
