@@ -36,6 +36,8 @@ class WorkspaceInput:
 
     def invalidate_review(self):
         self.review.invalidate()
+        if hasattr(self.controller,'dictation') and self.router.suppressed:
+            self.controller.dictation.cancel('Music activated; recording discarded.')
 
     def slot_target(self, slot):
         return SlotTarget(slot, self.controller.history.slots()[slot])
@@ -58,8 +60,11 @@ class WorkspaceInput:
 
     def dispatch(self, action, target, guard):
         c = self.controller
-        if action in ('speak_stop', 'speak_cancel'):
-            return True  # W7 will replace the reserved adapter with microphone lifecycle.
+        if action == 'speak_stop':
+            return c.dictation.stop_pi(target)
+        if action == 'speak_cancel':
+            c.dictation.cancel_pi(target)
+            return True
         if not guard():
             return False
         if action == 'media':
@@ -103,7 +108,7 @@ class WorkspaceInput:
                         and self.review.hardware_arm() == target.arm)
             return self.review.decide(target.target, target.choice, source='Pi', input_guard=armed)
         if action == 'speak_start':
-            return c._workspace_failure('Dictation is not available yet. No audio is being recorded.')
+            return c.dictation.start(target,source='Pi') is not None
         return False
 
     def tick(self):

@@ -30,6 +30,7 @@ try {
     $PyInstallerArgs = @(
         '--noconfirm', '--clean', '--onedir', '--windowed', '--name', 'KeybowCodex',
         '--collect-submodules', 'winrt', '--collect-submodules', 'comtypes',
+        '--add-data', "$(Join-Path $Repo 'desktop/native/dictation.ps1');desktop/native",
         '--workpath', $Build, '--specpath', $Build, '--distpath', $Dist, 'desktop\__main__.py'
     )
     python -m PyInstaller @PyInstallerArgs

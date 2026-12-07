@@ -141,6 +141,13 @@ class WorkspaceWindow(QMainWindow):
         layout.addLayout(slots)
         self.music_status = label('', 'muted')
         layout.addWidget(self.music_status)
+        self.voice_status = label('', 'muted')
+        self.voice_settings = QPushButton('Voice settings…')
+        self.voice_settings.clicked.connect(controller.dictation.open_settings)
+        voice_row = QHBoxLayout()
+        voice_row.addWidget(self.voice_settings)
+        voice_row.addWidget(self.voice_status,1)
+        layout.addLayout(voice_row)
 
         project_panel, project_layout = panel()
         project_layout.addWidget(label("CURRENT PROJECT", "section"))
@@ -366,6 +373,9 @@ class WorkspaceWindow(QMainWindow):
         self.prompt.setPlaceholderText('Write your next request…' if chat else 'Create or select a chat to begin.')
         assigned = bool(chat and chat['id'] in service.history.slots().values())
         self.send_button.setEnabled(editable and assigned and not service.busy and not service.debug._session_locked)
+        if service.dictation.active:
+            self.send_button.setEnabled(False)
+        self.voice_status.setText(service.dictation.message)
         self.stop_button.setEnabled(service.busy)
         self.read_only_radio.setEnabled(editable and not service.busy)
         self.write_radio.setEnabled(editable and not service.busy)

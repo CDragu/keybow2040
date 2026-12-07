@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1–W6 (including W1.5/W2.5) implemented; W7 next. Physical acceptance remains pending.**
+Status: **W1–W7 (including W1.5/W2.5) implemented; W8 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -507,6 +507,35 @@ required before merge. W3 concurrent execution is still next.
   WM_HOTKEY delivery check. Real user shortcuts and cross-app focus still need
   manual Windows acceptance; dictation remains W7.
 
+### W7 local push-to-talk and editable transcription (2026-12-07)
+
+- `dictation.py` owns one opt-in voice session bound to an immutable capture
+  serial, chat/slot/runtime/run/process and, for Pi input, connection/router
+  generation. Speak uses a guarded fresh hold; short taps and snapshot-held
+  keys never open audio. Quick Command also exposes a no-Pi software hold and
+  cancellation control, visible preparation/recording/microphone-off states,
+  and Voice settings. Every submission remains explicit and read-only by default.
+- `dictation_backend.py` is a replaceable finite start/stop/cancel/poll adapter.
+  The isolated Windows helper captures bounded PCM with WinMM, closes the device
+  on release, then recognizes the memory stream with an installed System.Speech
+  engine. No audio files, network provider, API key or new Python dependency.
+  Helper output/protocol, audio duration and transcript size are bounded.
+- Results append to the latest draft of the captured chat, never overwrite new
+  edits or auto-send/approve. Empty/error results preserve existing text. Save
+  failures retain copyable unsaved text and block Send. Old capture results,
+  cancellation, Music, lock, view/chat/process changes and physical reconnect/
+  disconnect/backlog cannot retarget audio or transcription. Lost holds and
+  unresponsive helpers time out; shutdown kills the helper.
+- The installer includes the helper; Windows source and installed smoke checks
+  compile it and validate WinMM ABI layout without constructing a microphone.
+  Automated fake mic/transcription and subprocess tests cover release/cancel,
+  privacy/permission/empty/error/save-failure paths, immutable targets, stale
+  results, concurrent edits, lost holds and cleanup. No Pi changes are needed.
+- Windows needs desktop microphone permission and a usable installed local speech
+  engine/language. Missing support gives an actionable error and leaves typed
+  input intact. Real microphone timing/quality/permissions and physical Pi Speak
+  acceptance remain pending; W8 richer chat features are next.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
@@ -524,7 +553,7 @@ required before merge. W3 concurrent execution is still next.
       lock, timeout and cancellation tests pass for four-session manager.
 - [x] Stop captures its selected task; errors do not affect other sessions (W3).
 - [x] LEDs reflect independent real states and restore after Music release (W5 automated coverage; physical acceptance pending).
-- [ ] Dictation stops safely on release/disconnect and never auto-submits.
+- [x] Dictation stops safely on release/disconnect and never auto-submits (W7 automated coverage; live microphone acceptance pending).
 - [ ] Windows package installs and runs on clean PC; startup optional.
 - [ ] Hardware tests on working Pi image recorded separately from simulated CI.
 
@@ -556,7 +585,7 @@ and live device testing require owner verification.
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
 in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
-stage by stage, starting W7 after W1/W1.5/W2/W2.5/W3/W4/W5/W6, preserving Debug Mode and the working Pi image.
+stage by stage, starting W8 after W1/W1.5/W2/W2.5/W3/W4/W5/W6/W7, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.
