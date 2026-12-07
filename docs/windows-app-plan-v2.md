@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1 implemented; W2 next. Windows CI and physical acceptance recorded below.**
+Status: **W1 implemented; W2 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -289,6 +289,8 @@ than replacing regression coverage. Keep project dependencies minimal.
 - Tests cover fake real-protocol output/completion while Debug is hidden, repeated
   switches, service identity, pending review transitions, held/queued/stale keys,
   close-to-tray, cancelled Quit, idempotent shutdown and local instance activation.
+  Windows CI exposed coarse monotonic timestamps at a mode boundary; equality
+  now fails closed and has explicit regression coverage.
   GitHub Actions runs the new UI/instance tests on Windows as well as the full
   existing Linux offscreen suite; the installer workflow retains install/launch/
   startup-shortcut/uninstall verification.

@@ -129,6 +129,7 @@ class WorkspaceUiTests(unittest.TestCase):
         self.assertEqual(self.debug.session.phase, Phase.WORKING)
         self.assertEqual(self.spotify.keys, [])
         self.service.show_debug()
+        QTest.qWait(30)  # advance beyond a coarse Windows monotonic tick
         self.key(3)  # still held, duplicate
         self.key(6)
         self.debug._poll_link()
@@ -155,10 +156,19 @@ class WorkspaceUiTests(unittest.TestCase):
         self.key(7, when=old_time)
         self.debug._poll_link()
         self.assertEqual(self.spotify.keys, [])
+        QTest.qWait(30)  # fresh events must be strictly after the boundary tick
         self.key(7, False)
         self.key(7)
         self.debug._poll_link()
         self.assertEqual(self.spotify.keys, [7])
+
+    def test_event_equal_to_switch_timestamp_is_ambiguous_and_rejected(self):
+        self.service.show_workspace()
+        self.service.show_debug()
+        boundary = self.service._mapping_since
+        self.assertFalse(self.service.physical_allowed(6, [boundary]))
+        self.assertFalse(self.service.physical_allowed(6, [boundary - 0.001]))
+        self.assertTrue(self.service.physical_allowed(6, [boundary + 0.001]))
 
     def test_virtual_gesture_defers_switch(self):
         self.debug._virtual_edge(6, True)

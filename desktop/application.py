@@ -78,7 +78,9 @@ class ApplicationController(QObject):
 
     def physical_allowed(self, index, received):
         return (self.interface == "debug" and index not in self._blocked_keys
-                and (not received or received[0] >= self._mapping_since))
+                # Windows' monotonic clock can return the same tick for an
+                # earlier queued event and this switch. Equality is ambiguous.
+                and (not received or received[0] > self._mapping_since))
 
     def _switch(self, interface):
         if self.closed:
