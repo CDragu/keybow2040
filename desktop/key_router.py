@@ -38,6 +38,7 @@ class WorkspaceKeyRouter:
         self.music_since = float('inf')
         self.executing = False
         self.speech = None
+        self.speech_started = False
         self.since = float('-inf')
 
     @property
@@ -54,6 +55,7 @@ class WorkspaceKeyRouter:
         self.downs.clear()
         self.pending.clear()
         self.speech = None
+        self.speech_started = False
         self.music = False
         self.music_since = float('inf')
         self.last_tap = tap
@@ -80,6 +82,14 @@ class WorkspaceKeyRouter:
         else:
             self.held.discard(index)
             self.blocked.discard(index)
+        if index == 1 and not pressed and self.speech is not None:
+            target, started = self.speech, self.speech_started
+            self.speech, self.speech_started = None, False
+            self.pending = [p for p in self.pending if p[0] != 'speak_start']
+            if started:
+                action = 'speak_stop' if fresh and self.adapter.context_valid() and not self.suppressed else 'speak_cancel'
+                self._invoke(action, target, lambda: True)
+            return
         if not self.adapter.context_valid():
             self.pending.clear()
             self.downs.clear()
@@ -95,6 +105,7 @@ class WorkspaceKeyRouter:
                 if self.speech is not None:
                     self._invoke('speak_cancel', self.speech, lambda: True)
                     self.speech = None
+                    self.speech_started = False
                 self.adapter.invalidate_review()
             elif not pressed:
                 self.music = False
@@ -140,10 +151,8 @@ class WorkspaceKeyRouter:
         if index == 1:
             if pressed:
                 self.speech = self.adapter.runtime_target()
-                self._invoke('speak_start', self.speech, self.adapter.context_valid)
-            elif self.speech is not None:
-                target, self.speech = self.speech, None
-                self._invoke('speak_stop', target, self.adapter.context_valid)
+                self.speech_started = False
+                self.pending.append(('speak_start', self.speech, self.epoch, now))
             return
         if not pressed:
             return
@@ -177,6 +186,7 @@ class WorkspaceKeyRouter:
             if self.speech is not None:
                 self.adapter.dispatch('speak_cancel', self.speech, lambda: True)
                 self.speech = None
+                self.speech_started = False
             return
         if self.music and now - self.music_since >= MUSIC_HOLD_LIMIT:
             # A missing release must not leave a persistent media layer.
@@ -202,4 +212,8 @@ class WorkspaceKeyRouter:
                         and (self.music if media else not self.suppressed) and self.adapter.context_valid()
                         and self.adapter.queue_empty())
             if guard():
-                self._invoke(action, target, guard)
+                if action == 'speak_start':
+                    if self.speech is target and 1 in self.held:
+                        self.speech_started = self._invoke(action,target,guard) is not False
+                else:
+                    self._invoke(action, target, guard)

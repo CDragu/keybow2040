@@ -107,6 +107,7 @@ class FixedRouterTests(unittest.TestCase):
         self.assertEqual(self.adapter.actions[-1],('stop',original))
         self.edge(1)
         spoken = self.adapter.current
+        self.commit()
         self.adapter.current = object()
         self.edge(1,False)
         self.assertEqual(self.adapter.actions[-1],('speak_stop',spoken))
@@ -138,6 +139,16 @@ class FixedRouterTests(unittest.TestCase):
         self.assertEqual(len(self.adapter.actions),count)
         self.assertFalse(self.router.music)
         self.assertTrue(self.router.suppressed)
+
+    def test_short_speak_tap_never_starts_microphone_and_stale_release_cancels(self):
+        self.tap(1)
+        self.commit()
+        self.assertEqual(self.adapter.actions,[])
+        self.edge(1)
+        self.commit()
+        self.assertEqual(self.adapter.actions[-1][0],'speak_start')
+        self.edge(1,False,age=2)
+        self.assertEqual(self.adapter.actions[-1][0],'speak_cancel')
     def test_backlog_lock_and_epoch_change_cancel_delayed_decisions(self):
         self.edge(7,arm='fresh')
         self.adapter.empty = False

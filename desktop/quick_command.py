@@ -103,6 +103,8 @@ class QuickCommand:
         review = c.workspace_input.review.dialog
         if c.closed or c.debug._session_locked:
             return 'Quick Command is unavailable while Windows is locked or Keybow is closing.'
+        if c.dictation.active:
+            return 'Release Speak and finish or cancel dictation before sending.'
         if QApplication.activeModalWidget() is not None:
             return 'Finish the open dialog before using Quick Command.'
         if (review and review.isVisible()) or (c.interface == 'debug' and c.session.phase == Phase.APPROVAL):
@@ -176,7 +178,7 @@ class QuickCommand:
             area = screen.availableGeometry()
             border_w = max(0, d.frameGeometry().width() - d.width())
             border_h = max(0, d.frameGeometry().height() - d.height())
-            d.resize(min(740, max(1, area.width()-border_w)), min(350, max(1, area.height()-border_h)))
+            d.resize(min(740, max(1, area.width()-border_w)), min(410, max(1, area.height()-border_h)))
             d.move(area.x() + max(0, (area.width()-d.frameGeometry().width())//2),
                    area.y() + max(0, (area.height()-d.frameGeometry().height())//2))
         d.raise_()
@@ -201,7 +203,7 @@ class QuickCommand:
         return ok
 
     def refresh(self):
-        if not self.dialog or not self.dialog.isVisible() or self.submitting or self.saving:
+        if not self.dialog or not self.dialog.isVisible() or self.submitting or self.saving or self.rendering:
             return
         c, d = self.c, self.dialog
         if self.save_error and not c.closed and not c.debug._session_locked:
@@ -224,7 +226,7 @@ class QuickCommand:
                 d.prompt.setPlainText(draft)
                 self.rendering = False
         d.send.setEnabled(not self.sent and not self.save_error and bool(d.prompt.toPlainText().strip())
-                          and not c.workspace_input.router.suppressed)
+                          and not c.workspace_input.router.suppressed and not c.dictation.active)
 
     def submit(self, captured=None):
         if self.submitting or self.sent or not self.dialog or not self.dialog.isVisible():
@@ -264,7 +266,10 @@ class QuickCommand:
 
     def hide(self, *, restore=True, save=True):
         d = self.dialog
-        if not d or (save and not self.save()):
+        if not d:
+            return False
+        self.c.dictation.cancel('Quick Command closed; recording discarded.')
+        if save and not self.save():
             return False
         owner = int(d.winId())
         was_foreground = self.native.foreground() == owner if self.native.supported else d.isActiveWindow()
@@ -354,6 +359,9 @@ class QuickDialog(QDialog):
         self.send.clicked.connect(self.clicked)
         actions.addWidget(self.send)
         layout.addLayout(actions)
+        from desktop.dictation import VoiceBar
+        self.voice = VoiceBar(service.c.dictation)
+        layout.addWidget(self.voice)
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         self.notice.setTextFormat(Qt.PlainText)
@@ -374,6 +382,15 @@ class QuickDialog(QDialog):
 
     def reject(self):
         self.service.hide()
+
+    def changeEvent(self,event):
+        super().changeEvent(event)
+        from PySide6.QtCore import QEvent
+        service = getattr(self,'service',None)
+        voice = getattr(service.c,'dictation',None) if service else None
+        if (voice and voice.target and voice.target.source == 'button'
+                and event.type() == QEvent.ActivationChange and not self.isActiveWindow()):
+            voice.cancel('Speak control lost focus; recording discarded.')
 
     def closeEvent(self, event):
         event.ignore()

@@ -396,6 +396,7 @@ class MainWindow(QMainWindow):
         settings.addAction("Set up Pi pairing…", self._pair_pi)
         settings.addAction("Open data folder", self._open_data_folder)
         settings.addAction('Quick Command settings…', lambda: self.controller.quick.open_settings())
+        settings.addAction('Voice settings…', lambda: self.controller.dictation.open_settings())
         help_menu = self.menuBar().addMenu("Help")
         help_menu.addAction("Install and troubleshoot", lambda: QDesktopServices.openUrl(
             QUrl("https://github.com/CDragu/keybow2040/blob/main/desktop/README.md")))
@@ -985,6 +986,9 @@ class MainWindow(QMainWindow):
 
 def main():
     smoke_test = sys.argv[1:] == ["--smoke-test"]
+    if smoke_test and sys.platform == 'win32':
+        from desktop.dictation_backend import smoke_helper
+        smoke_helper()  # compile/ABI check only; never creates a microphone
     if smoke_test and sys.platform == "win32":
         # Also check the frozen package's WinRT/COM imports; never send a control.
         from concurrent.futures import ThreadPoolExecutor

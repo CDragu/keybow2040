@@ -75,6 +75,8 @@ class ApplicationController(QObject, WorkspaceSessions):
         self.workspace_input = WorkspaceInput(self)
         from desktop.quick_command import QuickCommand
         self.quick = QuickCommand(self)
+        from desktop.dictation import DictationService
+        self.dictation = DictationService(self)
         # These callbacks deliberately use current service references, including
         # injected test transports, rather than capturing a replaced service.
         for interval, callback in (
@@ -98,6 +100,7 @@ class ApplicationController(QObject, WorkspaceSessions):
 
     def _poll_link(self):
         self.debug._poll_link()
+        self.dictation.poll()
         if self.tray_status:
             pi = 'connected' if self.keybow_server.connected else 'listening' if self.keybow_server.running else 'disabled'
             self.tray_status.setText(f'Pi {pi} · {self.active_count}/4 active · {self.pending_count} review(s)')
@@ -130,6 +133,7 @@ class ApplicationController(QObject, WorkspaceSessions):
                 "Finish the pending review and release virtual keys before switching views.")
             return False
         if interface != self.interface:
+            self.dictation.cancel('View changed; recording discarded.')
             previous_interface = self.interface
             self._routing_suspended = True
             self.interface = "workspace"  # suppress all actions while draining
@@ -211,6 +215,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         if self.closed:
             return
         self.closed = True
+        self.dictation.close()
         self.quick.close()
         self.workspace_input.reset(self.debug._physical_held, hide_review=True)
         for runtime in self.all_runtimes():
@@ -254,6 +259,7 @@ class ApplicationController(QObject, WorkspaceSessions):
         for name, callback in (("Open Workspace", self.show_workspace),
                                ("Quick Command", self.show_quick_command),
                                ("Quick Command settings…", self.quick.open_settings),
+                               ("Voice settings…", self.dictation.open_settings),
                                ("Debug Mode", self.show_debug),
                                ("Quit", self.request_quit)):
             action = QAction(name, self)

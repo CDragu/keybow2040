@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W6)
+## V2 Workspace (W7)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -41,7 +41,7 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
 | 8 | Decline, with the same review safeguards |
 | 3 | Stop the captured selected task |
 | 0 | Ask: open Quick Command for the selected idle chat |
-| 1 | Speak: reserved routing/lifecycle; dictation arrives in W7 |
+| 1 | Hold Speak to record locally on the PC; release to transcribe into the draft |
 | 2 | Hold Music for Spotify; release to return to AI controls |
 | 4 / 5 | Unassigned primary spares; no action |
 
@@ -51,7 +51,7 @@ slot opens chat selection/creation in software, never silently creates a chat.
 An empty selected slot cannot Stop/Ask/approve the previous chat. Assignment
 still requires an explicit click and confirmation for an occupied slot.
 
-**Ask opens Quick Command.** Speak does not record audio yet. Debug keeps its
+**Ask opens Quick Command.** Speak uses the opt-in local voice flow below. Debug keeps its
 original mapping, seven Spotify controls and legacy LED effects.
 
 ### Quick Command and the tray
@@ -101,6 +101,57 @@ the existing decline policy to all real pending reviews.
 W6 changes only the desktop; no additional Pi firmware, OS or pairing update is
 needed for Ask or the global shortcut. The W5 LED capability requirements below
 still apply.
+
+### Push-to-talk (W7)
+
+1. Open **Voice settings…** from Workspace, the tray, Debug Settings or Quick
+   Command's **Voice…** button. Read the privacy note and enable **Local Windows
+   dictation**. It is off by default; this setting does not grant Windows
+   microphone permission or record anything.
+2. Select an idle assigned chat. Hold physical **Speak (1)**, or open Quick
+   Command and hold its **Hold Speak** button with no Pi connected. Wait until
+   **Recording locally** appears before talking. Initial local-engine loading
+   can take several seconds; a short tap never starts capture.
+3. Release Speak. The microphone closes before recognition processes the bounded
+   in-memory audio. The status changes to **Microphone off · transcribing**.
+   Existing typed text is preserved; recognized text is appended to the same
+   captured chat's draft. An empty result leaves the draft unchanged.
+4. Edit the transcript, review the read-only/write policy and explicitly choose
+   **Send**. Dictation never sends a turn, approves a request or enables write
+   access. Send is blocked while voice preparation/capture/transcription is active.
+
+Windows needs a working default input device, permission for desktop microphone
+access and an installed speech-recognition language/engine. Choose the device in
+Windows Sound settings and check microphone privacy settings. The helper prefers
+an installed recognizer matching the Windows UI/system culture, otherwise the
+first installed engine; its language appears while recording. Missing engines,
+unsupported input formats or denied/unavailable microphones report a clear error;
+typed input remains available. Recognition quality and physical microphone
+behavior still require acceptance on your Windows PC.
+
+**Privacy and cancellation:** Keybow uses Windows WinMM capture and an in-process
+System.Speech recognizer, not a hosted transcription API. No API key, model
+download or additional Python runtime dependency is required. Audio stays only
+in the short-lived helper's memory: at most 30 seconds of 16 kHz mono PCM.
+Keybow does not upload audio, save audio files or include transcripts in logs or
+approval audit. The resulting draft/transcript is saved in local chat history
+like typed text; it reaches Codex only after your explicit Send.
+
+**Cancel voice**, Escape/closing Quick Command, Music, lock, chat/view/process
+changes and target loss stop capture and discard unfinished results. Pi-origin
+recording/transcription is also cancelled on disconnect/reconnect/backlog; a
+software hold works without Pi. Lost holds time out after 30 seconds and local
+transcription is bounded separately. Held snapshot keys and old results cannot
+start a microphone or write into another/new capture. Losing focus during a
+software hold cancels it. A draft save failure stops voice on Escape and keeps
+unsaved text visible for copying, with Send disabled.
+
+The packaged helper is started with a fixed non-interactive Windows PowerShell
+command; no spoken text becomes a shell command. Installer CI compiles it and
+checks native audio structure sizes without opening a microphone. Automated tests
+use fake capture/transcription and bounded helper subprocesses; they are not a
+claim of live microphone acceptance. Debug's legacy mapping and the Pi image
+are unchanged by W7.
 
 ### Hold Music for Spotify
 

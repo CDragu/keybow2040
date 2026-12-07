@@ -127,6 +127,7 @@ class WorkspaceSessions:
     def _fence_selection(self):
         """Disarm the old review; queued/held legacy keys cannot target a new chat."""
         previous = self.interface
+        self.dictation.cancel('Chat selection changed; recording discarded.')
         self._routing_suspended = True
         self.interface = 'workspace'
         self.debug._forget_presentation()
@@ -265,6 +266,8 @@ class WorkspaceSessions:
             return False
 
     def submit_chat(self, prompt, sandbox='read-only'):
+        if self.dictation.active:
+            return self._workspace_failure('Release Speak and finish or cancel dictation before sending.')
         if not self.chat_id or self.history_error:
             return self._workspace_failure(self.history_error or 'Create or select a chat first.')
         if self.busy or self.debug._session_locked:
@@ -415,6 +418,10 @@ class WorkspaceSessions:
                 runtime.real.command = command
 
     def set_session_locked(self, locked):
+        if locked and hasattr(self,'dictation'):
+            self.dictation.cancel('Windows locked; recording discarded.')
+            if self.dictation.settings:
+                self.dictation.settings.hide()
         if locked and hasattr(self, 'quick'):
             self.quick.hide(restore=False, save=False)
             if self.quick.settings_dialog:
