@@ -148,7 +148,9 @@ class KeybowServer:
             if channel.expired():
                 raise TimeoutError("Pi heartbeat timed out.")
 
-    def publish(self, phase, arm=None, cue=None, cue_id=0, approval_keys=None):
+    def publish(self, phase, arm=None, cue=None, cue_id=0, approval_keys=None, workspace=None):
+        from keybow_net.effects import validate_workspace
+        display = validate_workspace(workspace) if workspace is not None else None
         if phase not in ("idle", "working", "approval", "completed",
                          "failed", "cancelled", "offline"):
             raise ValueError("Invalid LED phase.")
@@ -165,6 +167,8 @@ class KeybowServer:
             self._state = {"phase": phase, "arm": arm, "cue": cue, "cue_id": cue_id}
             if approval_keys is not None:
                 self._state['approval_keys'] = list(approval_keys)
+            if display is not None:
+                self._state['workspace'] = display
 
     def close(self):
         self._stop.set()

@@ -64,6 +64,37 @@ class WorkspaceSessions:
         runtime = self.runtimes.get(identity)
         return runtime.session.phase.value if runtime else 'Saved'
 
+    def slot_led_status(self, identity):
+        if not identity:
+            return 'empty'
+        runtime = self.runtimes.get(identity)
+        phase = runtime.session.phase if runtime else Phase.IDLE
+        if phase in (Phase.WORKING, Phase.APPROVAL):
+            return 'working' if phase == Phase.WORKING else 'approval'
+        result = self.history.latest_result(identity)
+        if result and self.history.preference('ack_result_' + identity) == result['id']:
+            return 'idle'
+        state = result['state'] if result else ''
+        if phase == Phase.COMPLETED or state == 'completed':
+            return 'completed'
+        if phase == Phase.FAILED or state in ('failed', 'interrupted'):
+            return 'failed'
+        return 'idle'
+
+    def acknowledge_result(self):
+        if self.closed or self.busy or not self.chat_id:
+            return False
+        try:
+            result = self.history.latest_result(self.chat_id)
+            if result:
+                self.history.set_preference('ack_result_' + self.chat_id, result['id'])
+            self.session.acknowledge()
+            self.history_revision += 1
+            self.changed.emit()
+            return True
+        except sqlite3.Error as exc:
+            return self._workspace_failure(exc)
+
     @property
     def current_chat(self):
         return self.history.chat(self.chat_id) if self.chat_id else None

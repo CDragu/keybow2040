@@ -172,8 +172,14 @@ class WorkspaceRoutingTests(unittest.TestCase):
         self.commit()
         self.assertEqual(wire.responses,[])
         for key in (0,1,3,7,8): self.edge(key,False)
+        # Offscreen Windows may defer repaint of a disabled dialog. Exercise an
+        # actual new paint after the modifier has gone and all keys are released;
+        # release alone must never manufacture a rendered review proof.
+        d.repaint()
         QTest.qWait(70)
-        self.edge(8,arm=authority.hardware_arm())
+        arm = authority.hardware_arm()
+        self.assertTrue(arm, f'presented={authority.presented} visible={authority.visible()} router={vars(self.c.workspace_input.router)}')
+        self.edge(8,arm=arm)
         self.commit()
         self.assertEqual(wire.responses,[(55,{'decision':'decline'})])
 
@@ -306,3 +312,116 @@ class WorkspaceRoutingTests(unittest.TestCase):
         wire.feed({'method':'serverRequest/resolved','params':{'threadId':'thread-1','requestId':55}})
         self.commit()
         self.assertEqual(wire.responses,[])
+
+    def test_music_all_seven_controls_are_spotify_only_while_workspace_hidden(self):
+        one, wire1 = self.start(1)
+        two, wire2 = self.start(2)
+        self.c.workspace.hide()
+        selected = self.c.chat_id
+        self.edge(2)
+        self.assertTrue(self.c.workspace_input.router.music)
+        for key in (9, 10, 11, 6, 4, 5, 0):
+            self.edge(key)
+            self.commit()
+            self.edge(key)  # duplicate down stays inert
+            self.edge(key, False)
+        self.assertEqual(self.c.spotify.keys, [5, 6, 7, 8, 9, 10, 11])
+        for key in (1, 3, 7, 8):
+            self.tap(key)
+        self.commit()
+        self.assertEqual(self.c.chat_id, selected)
+        self.assertFalse(self.c.workspace.isVisible())
+        self.assertEqual(one.session.phase, Phase.WORKING)
+        self.assertEqual(two.session.phase, Phase.WORKING)
+        self.assertFalse(any(m == 'turn/interrupt' for wire in (wire1,wire2) for _,m,_ in wire.sent))
+        self.edge(2, False)
+        self.assertFalse(self.c.workspace_input.router.music)
+
+    def test_independent_leds_restore_latest_completion_and_acknowledgement_is_durable(self):
+        one, _ = self.start(1)
+        two, _ = self.request(2)
+        three, wire3 = self.start(3)
+        four, wire4 = self.start(4)
+        wire4.feed({'method':'turn/completed','params':{'threadId':'thread-4',
+                    'turn':{'id':'turn-4','status':'failed','error':{'message':'Failed'}}}})
+        four.real.poll()
+        self.c.select_slot(1)
+        self.c.workspace_input.capabilities |= {'workspace_leds_v2'}
+        self.window._poll_link()
+        self.assertEqual(self.link.workspace['slots'], ['working','approval','working','failed'])
+        self.assertFalse(self.link.workspace['review'])
+        self.edge(2)
+        self.assertTrue(self.link.workspace['music'])
+        wire3.feed({'method':'turn/completed','params':{'threadId':'thread-3',
+                    'turn':{'id':'turn-3','status':'completed'}}})
+        three.real.poll()
+        self.window._poll_link()
+        self.assertTrue(self.link.workspace['music'])
+        self.assertEqual(self.link.workspace['slots'][2], 'completed')
+        self.edge(2, False)
+        self.assertFalse(self.link.workspace['music'])
+        self.assertEqual(self.link.workspace['slots'], ['working','approval','completed','failed'])
+        self.c.select_slot(3)
+        self.c.workspace.ack_result_button.click()
+        self.window._poll_link()
+        self.assertEqual(self.link.workspace['slots'][2], 'idle')
+        result = self.c.history.latest_result(self.ids[2])
+        self.assertEqual(result['state'], 'completed')
+        # A fresh runtime reads the durable acknowledgement, not transient phase.
+        self.c.runtimes.pop(self.ids[2]).real.close()
+        self.c.chat_id = self.ids[0]
+        self.c.select_chat(self.ids[2])
+        self.assertEqual(self.c.slot_led_status(self.ids[2]), 'idle')
+
+    def test_music_lock_reconnect_snapshot_and_old_epoch_never_replay(self):
+        self.edge(2)
+        self.edge(10)
+        self.window._set_session_locked(True)
+        self.commit()
+        self.assertEqual(self.c.spotify.keys, [])
+        self.window._set_session_locked(False)
+        self.link.connection_epoch = 2
+        self.link.events.put(('connected',2))
+        self.link.events.put(('snapshot',2,[2,10],frozenset({'workspace_leds_v2','approval_keys_v2'})))
+        self.window._poll_link()
+        self.edge(9, epoch=1)
+        self.edge(10)
+        self.edge(9)
+        self.commit()
+        self.assertEqual(self.c.spotify.keys, [])
+        self.assertFalse(self.c.workspace_input.router.music)
+        for key in (2,9,10): self.edge(key,False)
+        self.edge(2)
+        self.tap(10)
+        self.commit()
+        self.assertEqual(self.c.spotify.keys, [6])
+
+    def test_music_released_in_queue_cancels_command_and_old_bridge_uses_legacy_display(self):
+        self.edge(2)
+        now = time.monotonic()
+        self.link.events.put(('key',1,10,True,None,now))
+        self.link.events.put(('key',1,2,False,None,now))
+        self.window._poll_link()
+        self.commit()
+        self.assertEqual(self.c.spotify.keys, [])
+        self.assertIsNone(self.link.workspace)
+        self.c.workspace_input.capabilities |= {'workspace_leds_v2'}
+        self.window._sync_link()
+        self.assertIsNotNone(self.link.workspace)
+        self.c.show_debug()
+        self.window._sync_link()
+        self.assertIsNone(self.link.workspace)
+
+    def test_spotify_busy_or_failure_is_visible_without_retrying_or_changing_chat(self):
+        original = self.c.chat_id
+        self.edge(2)
+        with patch.object(self.c.spotify, 'submit', return_value=False) as submit:
+            self.tap(10)
+            self.commit()
+            self.commit()
+            submit.assert_called_once_with(6)
+        self.assertIn('busy', self.c.workspace_input.media_status)
+        self.c.spotify.messages.append('Spotify control failed: no Spotify session.')
+        self.window._poll_link()
+        self.assertIn('no Spotify session', self.c.workspace_input.media_status)
+        self.assertEqual(self.c.chat_id, original)

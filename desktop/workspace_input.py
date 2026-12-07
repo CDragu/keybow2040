@@ -1,6 +1,7 @@
 """Finite physical-key adapter for Workspace; Debug retains its legacy router."""
 from desktop.key_router import SlotTarget, WorkspaceKeyRouter
 from desktop.workspace_review import WorkspaceReview
+from desktop.spotify import SPOTIFY_KEYS
 
 
 class WorkspaceInput:
@@ -8,6 +9,7 @@ class WorkspaceInput:
         self.controller = controller
         self.capabilities = frozenset()
         self.signature = None
+        self.media_status = 'Hold Music for Spotify controls.'
         self.review = WorkspaceReview(controller)
         self.router = WorkspaceKeyRouter(self)
 
@@ -60,6 +62,14 @@ class WorkspaceInput:
             return True  # W7 will replace the reserved adapter with microphone lifecycle.
         if not guard():
             return False
+        if action == 'media':
+            if target not in SPOTIFY_KEYS or not self.router.music:
+                return False
+            changed = c.spotify.submit(target)
+            self.media_status = ('Sending: ' + SPOTIFY_KEYS[target][1] + '…' if changed
+                                 else 'Spotify unavailable or busy. Release and try again.')
+            c.debug.spotify_status.setText(self.media_status)
+            return changed
         if action in ('select','open','assign'):
             if not self.slot_valid(target):
                 return False
@@ -111,7 +121,14 @@ class WorkspaceInput:
         phase = c.debug._phase_name()
         if phase == 'approval' and token is None:
             phase = 'working'  # do not light legacy approval keys on an old Pi bridge
-        if token:
-            c.keybow_server.publish(phase, arm=token, approval_keys=[7,8], cue=c.debug._cue, cue_id=c.debug._cue_id)
-        else:
-            c.keybow_server.publish(phase, arm=None, cue=c.debug._cue, cue_id=c.debug._cue_id)
+        extra = {}
+        if 'workspace_leds_v2' in self.capabilities:
+            extra['workspace'] = self.led_state(token)
+        c.keybow_server.publish(phase, arm=token, approval_keys=[7,8] if token else None,
+                               cue=c.debug._cue, cue_id=c.debug._cue_id, **extra)
+
+    def led_state(self, token=None):
+        c = self.controller
+        return {'slots': [c.slot_led_status(identity) for identity in c.history.slots().values()],
+                'selected': c.selected_slot, 'music': self.router.music,
+                'review': bool(token) and not self.router.suppressed}

@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W4)
+## V2 Workspace (W5)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -42,7 +42,7 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
 | 3 | Stop the captured selected task |
 | 0 | Ask: show/focus the selected chat's existing bottom composer |
 | 1 | Speak: reserved routing/lifecycle; dictation arrives in W7 |
-| 2 | Momentary Music reservation: suppress physical AI actions while held; Spotify arrives in W5 |
+| 2 | Hold Music for Spotify; release to return to AI controls |
 | 4 / 5 | Unassigned primary spares; no action |
 
 A single slot press selects without raising the app. A double press within
@@ -51,11 +51,53 @@ slot opens chat selection/creation in software, never silently creates a chat.
 An empty selected slot cannot Stop/Ask/approve the previous chat. Assignment
 still requires an explicit click and confirmation for an occupied slot.
 
-**Ask in W4 focuses the existing composer.** The separate floating Quick Command
-and global shortcut come in W6. Speak does not record audio yet. Music reserves
-its hold immediately, clears pending gestures and requires held keys to be
-released and pressed again; no Spotify command is sent from Workspace in W4.
-Debug keeps its original seven live Spotify controls.
+**Ask focuses the existing composer.** The separate floating Quick Command
+and global shortcut come in W6. Speak does not record audio yet. Debug keeps its
+original seven Spotify controls and legacy LED effects.
+
+### Hold Music for Spotify
+
+| Key while Music (2) is held | Spotify action |
+| --- | --- |
+| 9 / 10 / 11 | Previous / Play-pause / Next |
+| 6 / 4 | Volume down / Volume up |
+| 5 | Mute/unmute |
+| 0 | Open Spotify |
+| 1 / 3 / 7 / 8 | Inert; no dictation, Stop or approval |
+
+A fresh Music down immediately reserves the hold, disarms review and cancels
+pending AI gestures. Only keys freshly pressed during that hold can send media
+commands. Commands have a short 90 ms guard window; releasing Music first cancels
+them. No held-key repeat or command queue is introduced; the existing Spotify
+worker accepts at most one command in flight. It controls Spotify sessions only,
+never another player. Busy/unavailable/error messages appear in Workspace.
+
+Release restores the current live AI states, not an old saved LED frame. A key
+held across either boundary must be released and pressed again. Disconnect,
+lock, mode/chat/process changes and event backlog reset the modifier. A 30-second
+lost-release timeout ends the media hold and blocks still-held keys until release.
+Music works with concurrent tasks and with Workspace hidden in the tray.
+
+### Independent slot LEDs
+
+| Slot state | LED |
+| --- | --- |
+| Empty | Off |
+| Idle / read result | Dim neutral |
+| Working | Blue breathing |
+| Needs review | Amber flashing |
+| Completed, unread | Green |
+| Error/interrupted, unread | Red |
+
+Selection adds brightness without changing the status colour. Workspace also
+shows status text and matching coloured slot borders. **Mark result read** returns
+a result to idle; acknowledgement persists across restart without rewriting the
+saved turn. Selection alone does not mark it read. No queue state is advertised.
+
+During Music, the modifier and its seven controls are green and all other keys
+are off. Other tasks keep updating internally. Global cues and key ripples never
+mask independent slot states. Review keys light only for an armed foreground
+review, not merely because some chat is waiting.
 
 Use **Enable Pi link** in Workspace (or Debug) after pairing; both use the same
 listener. The active window mode owns the physical mapping. Returning to a mode,
@@ -82,6 +124,16 @@ from a missing snapshot and never arm fixed keys on an old bridge. See the
 [optional bridge update guide](../docs/keybow-pairing.md#w4-optional-fixed-approval-key-bridge-update).
 This commit does not replace the owner's working image. Live hardware acceptance
 and actual key orientation remain separate from CI.
+
+W5 additionally negotiates `workspace_leds_v2`. The optional `workspace` state
+contains exactly four bounded slot statuses, a selected slot, and Music/review
+flags; it contains no chat IDs, prompts or paths. The updated bridge renders the
+animations locally. A W4-only/old bridge keeps its legacy display while all W5
+Music routing still works; the footer reports when the LED update is needed.
+Returning to Debug or disconnecting clears the Workspace display. The custom
+Pi OS branch receives the same runtime update while retaining its GPIO/Wi-Fi
+and startup diagnostic fixes. Keep private Wi-Fi/pairing files when testing a
+new FAT32 build; those files are never included in build artifacts.
 
 ### Parallel work and project conflicts
 

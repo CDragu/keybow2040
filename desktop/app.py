@@ -633,7 +633,10 @@ class MainWindow(QMainWindow):
         return self.controller.cancel_target(self.controller.capture_turn_target(), source)
 
     def acknowledge(self):
-        self.session.acknowledge()
+        if self.controller.chat_id:
+            self.controller.acknowledge_result()
+        else:
+            self.session.acknowledge()
 
     def render(self):
         phase = self.session.phase
@@ -794,6 +797,7 @@ class MainWindow(QMainWindow):
     def _poll_link(self):
         for message in self.spotify.poll():
             self.spotify_status.setText(message)
+            self.controller.workspace_input.media_status = message
         for _ in range(256):
             try:
                 event = self.keybow_server.events.get_nowait()

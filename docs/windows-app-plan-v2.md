@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1–W4 (including W1.5/W2.5) implemented; W5 next. Physical acceptance remains pending.**
+Status: **W1–W5 (including W1.5/W2.5) implemented; W6 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -452,6 +452,30 @@ required before merge. W3 concurrent execution is still next.
   PiClient/PiBridge/KeybowServer fixed-token round trip. Windows CI runs the new
   domain/UI suites before merge. Hardware/account acceptance remains pending.
 
+### W5 independent LEDs and momentary Music (2026-12-07)
+
+- Fresh Music holds route the seven planned controls through the existing
+  Spotify-only worker. AI actions and pre-held keys stay suppressed; release
+  cancels queued media and never replays gestures. No repeat/toggle layer exists.
+  A 30-second lost-release timeout requires a physical release before reuse.
+  Lock, disconnect, mode/chat/process transition and backlog reset the hold.
+- Each slot uses its own actual/persisted state: empty off, idle neutral,
+  working blue breathing, review amber flashing, unread completion green and
+  error/interruption red. Selection accents brightness. Mark result read persists
+  acknowledgement without altering transcripts. Text labels accompany colours.
+  Music renders eight green keys, all others off, and restores latest live states.
+- The finite `workspace` display extension is negotiated by
+  `workspace_leds_v2`. It has no chat IDs, prompts, paths or commands. Invalid
+  states fail closed. Legacy bridges keep their old effects; updated bridges
+  clear Workspace state on Debug/disconnect. Debug mapping and effects remain.
+  The custom OS branch receives the runtime update with its diagnostic fixes.
+- Tests cover independent statuses and bounded animation, restored background
+  completion, durable acknowledgement, all seven Spotify routes while hidden,
+  held/chord/stale/duplicate/backlog/lock/reconnect/timeout cases, worker failure,
+  legacy fallback and actual authenticated display-state round trips. Existing
+  media-player isolation and approval regressions remain. Hardware acceptance
+  remains pending; W6 Quick Command and W7 audio are not implemented here.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
@@ -461,14 +485,14 @@ required before merge. W3 concurrent execution is still next.
 - [x] Four slot assignments persist; no hidden automatic reassignment (W2).
 - [ ] Quick Command targets correct chat, preserves drafts, restores focus.
 - [x] Ask/Speak/Music routing occupies bottom row; two primary spares inert (W4; audio/media functionality later).
-- [ ] Music down/up, duplicate events, chords, disconnect, lost release, lock,
+- [x] Music down/up, duplicate events, chords, disconnect, lost release, lock,
       reconnect and mode transition tested; no accidental AI action.
 - [ ] All seven Spotify actions affect Spotify only, not other players.
 - [ ] Different simultaneous approvals cannot approve wrong chat/request.
 - [ ] Selection/double/long press, review render, stale event, modifier, reconnect,
       lock, timeout and cancellation tests pass for four-session manager.
 - [x] Stop captures its selected task; errors do not affect other sessions (W3).
-- [ ] LEDs reflect independent real states and restore after Music release.
+- [x] LEDs reflect independent real states and restore after Music release (W5 automated coverage; physical acceptance pending).
 - [ ] Dictation stops safely on release/disconnect and never auto-submits.
 - [ ] Windows package installs and runs on clean PC; startup optional.
 - [ ] Hardware tests on working Pi image recorded separately from simulated CI.
@@ -501,7 +525,7 @@ and live device testing require owner verification.
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
 in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
-stage by stage, starting W5 after W1/W1.5/W2/W2.5/W3/W4, preserving Debug Mode and the working Pi image.
+stage by stage, starting W6 after W1/W1.5/W2/W2.5/W3/W4/W5, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.

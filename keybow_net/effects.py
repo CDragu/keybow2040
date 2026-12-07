@@ -16,6 +16,52 @@ PALETTES = {
     "offline": (43, 21, 3),
 }
 CUES = {"accepted", "declined", "cancelled", "completed", "failed", "connected"}
+WORKSPACE_SLOT_KEYS = (9, 10, 11, 6)
+WORKSPACE_MUSIC_KEYS = frozenset({0, 2, 4, 5, 6, 9, 10, 11})
+SLOT_STATES = frozenset({'empty', 'idle', 'working', 'approval', 'completed', 'failed'})
+
+
+def validate_workspace(state):
+    """Bounded display state only: no IDs, commands, file paths or prompts."""
+    if (not isinstance(state, dict) or set(state) != {'slots', 'selected', 'music', 'review'}
+            or not isinstance(state['slots'], list) or len(state['slots']) != 4
+            or any(not isinstance(s, str) or s not in SLOT_STATES for s in state['slots'])
+            or type(state['selected']) is not int or state['selected'] not in (1, 2, 3, 4)
+            or type(state['music']) is not bool or type(state['review']) is not bool
+            or (state['music'] and state['review'])):
+        raise ValueError('Invalid Workspace LED state.')
+    return {**state, 'slots': list(state['slots'])}
+
+
+def workspace_frame(state, now, held=()):
+    """Independent slot animations; overlays never conceal another slot's status."""
+    if state['music']:
+        return tuple((20, 210, 85) if i in held and i in WORKSPACE_MUSIC_KEYS
+                     else (8, 110, 35) if i in WORKSPACE_MUSIC_KEYS else (0, 0, 0)
+                     for i in range(KEYS))
+    pixels = [(0, 0, 0)] * KEYS
+    for slot, key in enumerate(WORKSPACE_SLOT_KEYS, 1):
+        status = state['slots'][slot - 1]
+        selected = slot == state['selected']
+        if status == 'empty':
+            continue
+        if status == 'working':
+            strength = .35 + .35 * (1 + math.sin(now * 3.5)) / 2
+            color = tuple(v * strength for v in (16, 100, 230))
+        elif status == 'approval':
+            color = (225, 125, 8) if int(now * 3) % 2 == 0 else (58, 27, 2)
+        else:
+            color = {'idle': (18, 24, 30), 'completed': (10, 135, 40),
+                     'failed': (170, 13, 24)}[status]
+        pixels[key] = clamp(tuple(v * (1.35 if selected else 1) for v in color))
+    pixels[0], pixels[1], pixels[2] = (8, 28, 50), (24, 14, 35), (4, 40, 14)
+    if state['slots'][state['selected'] - 1] in ('working', 'approval'):
+        pixels[3] = (65, 12, 18)
+    if state['review']:
+        strength = .6 + .4 * (1 + math.sin(now * 5)) / 2
+        pixels[7] = clamp((15, 170 * strength, 65 * strength))
+        pixels[8] = clamp((190 * strength, 20, 30))
+    return tuple(pixels)
 
 
 def clamp(color):
@@ -30,6 +76,7 @@ def blend(a, b, strength):
 class LightEngine:
     def __init__(self, now=0.0):
         self.approval_keys = (0,1,2)
+        self.workspace = None
         self.phase = "offline"
         self.phase_since = now
         self.held = set()
@@ -70,6 +117,8 @@ class LightEngine:
         self.ripples.clear()
 
     def frame(self, now):
+        if self.workspace is not None:
+            return workspace_frame(self.workspace, now, self.held)
         base = PALETTES[self.phase]
         age = max(0, now - self.phase_since)
         pixels = []

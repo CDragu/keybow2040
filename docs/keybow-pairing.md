@@ -209,3 +209,30 @@ when `approval_keys` is omitted; only `[0,1,2]` and `[7,8]` are accepted. The
 optional capability/field travels inside the existing authenticated version-1
 channel. CI validates both legacy snapshots and fixed-key token round trips;
 it does not establish physical acceptance or keycap orientation.
+
+## W5 per-slot LEDs and Music
+
+The W5 desktop works with the existing paired connection and old Pi bridge:
+hold Music (2) for the documented Spotify mappings. Independent slot LEDs and
+the green Music overlay require `workspace_leds_v2` from the updated bridge.
+For the checkout/systemd installation, use the runtime-only update procedure
+above. For the custom FAT32 OS, use the build from
+`feature/keybow-ai-os-foundation`; its runtime is updated separately so the
+working GPIO, WPA and startup diagnostic fixes remain intact. Keep a known-good
+card and preserve your private `wifi.conf` and `pi-pairing.json` when testing.
+
+The bounded `workspace` field contains only four status names, selected slot
+1–4 and Music/review booleans. The bridge animates locally; no desktop frames or
+conversation contents are sent. Omitting the field returns to legacy Debug
+effects; disconnect clears it. Old desktops keep working without the extension.
+
+Hardware acceptance: run tasks in multiple slots; check blue working, amber
+review, green unread and red error independently. Hold Music and check only its
+eight keys are green. Exercise all seven Spotify actions with another player
+open; it must remain unaffected. Complete a background task during Music and
+check its latest status returns on release. Mark a completed result read and
+restart the desktop; it must stay idle. Test duplicate presses, Music/key chords,
+held keys across lock/reconnect/mode changes and the 30-second lost-release
+timeout. Neither release nor reconnect may trigger AI or media actions. CI tests
+these through fake GPIO, authenticated sockets and fake Spotify; actual device
+and Windows media acceptance must be recorded separately.

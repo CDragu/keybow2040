@@ -12,7 +12,7 @@ import socket
 import threading
 import time
 
-from keybow_net.effects import LightEngine, KEYS, PALETTES
+from keybow_net.effects import LightEngine, KEYS, PALETTES, validate_workspace
 from keybow_net.pairing import PI_CONFIG, load_config
 from keybow_net.protocol import (
     HEARTBEAT_INTERVAL, ProtocolError, client_handshake
@@ -81,7 +81,8 @@ class PiClient:
                     self.connected = True
                     with self.held_lock:
                         initial_held = sorted(self.held)
-                    channel.send("snapshot", {"held": initial_held, "capabilities": ["approval_keys_v2"]})
+                    channel.send("snapshot", {"held": initial_held,
+                        "capabilities": ["approval_keys_v2", "workspace_leds_v2"]})
                     self._emit(("connected", connected_epoch))
                     last_ping = 0.0
                     while not self.stop.is_set():
@@ -128,6 +129,11 @@ class PiClient:
 
     @staticmethod
     def _validate_state(body):
+        if 'workspace' in body:
+            try:
+                validate_workspace(body['workspace'])
+            except ValueError as exc:
+                raise ProtocolError(str(exc)) from exc
         keys = body.get('approval_keys', [0,1,2])
         if not isinstance(keys, list) or any(type(k) is not int for k in keys) or keys not in ([0,1,2], [7,8]):
             raise ProtocolError('Unsupported approval key mapping.')
@@ -175,6 +181,7 @@ class PiBridge:
         kind, epoch, *data = event
         now = self.clock()
         if kind == "connected":
+            self.effects.workspace = None
             self.active_epoch = epoch
             self.online_since = now
             self.arm = None
@@ -184,6 +191,7 @@ class PiBridge:
             self.effects.set_phase("idle", now)
             self.effects.trigger("connected", now)
         elif epoch == self.active_epoch and kind == "disconnected":
+            self.effects.workspace = None
             self.active_epoch = 0
             self.online_since = float("inf")
             self.arm = None
@@ -192,6 +200,7 @@ class PiBridge:
             self.effects.set_phase("offline", now)
         elif epoch == self.active_epoch and kind == "state":
             state = data[0]
+            self.effects.workspace = validate_workspace(state['workspace']) if 'workspace' in state else None
             self.effects.set_phase(state["phase"], now)
             keys = tuple(state.get('approval_keys', [0,1,2]))
             new_arm = state.get("arm") if state["phase"] == "approval" else None

@@ -38,6 +38,32 @@ class FakeClient:
 
 
 class BridgeTests(unittest.TestCase):
+    def test_workspace_display_is_optional_and_cleared_on_debug_or_disconnect(self):
+        from keybow_net.effects import workspace_frame
+        state = {'slots':['working','approval','completed','failed'],
+                 'selected':2, 'music':False, 'review':False}
+        self.client.events.put(('state',1,{'phase':'working','arm':None,
+                                         'workspace':state,'cue':None,'cue_id':0}))
+        self.bridge.tick()
+        self.assertEqual(tuple(self.hw.leds),workspace_frame(state,self.clock()))
+        self.client.events.put(('state',1,{'phase':'idle','arm':None,'cue':None,'cue_id':0}))
+        self.bridge.tick()
+        self.assertIsNone(self.bridge.effects.workspace)
+        self.client.events.put(('state',1,{'phase':'working','arm':None,
+                                         'workspace':state,'cue':None,'cue_id':0}))
+        self.bridge.tick()
+        self.client.events.put(('disconnected',1))
+        self.bridge.tick()
+        self.assertIsNone(self.bridge.effects.workspace)
+        self.assertEqual(self.bridge.effects.phase,'offline')
+
+    def test_workspace_display_malformed_payloads_fail_closed(self):
+        from pi.bridge import PiClient
+        from keybow_net.protocol import ProtocolError
+        for workspace in (None, {'slots':['idle']*1000},
+                          {'slots':['idle']*4,'selected':1,'music':True,'review':True}):
+            with self.subTest(workspace=workspace), self.assertRaises(ProtocolError):
+                PiClient._validate_state({'phase':'idle','arm':None,'workspace':workspace})
     def setUp(self):
         self.clock = Clock()
         self.hw = MockHardware()
