@@ -4,6 +4,9 @@ import time
 
 SLOT_KEYS = {9: 1, 10: 2, 11: 3, 6: 4}
 REVIEW_KEYS = {7: 'once', 8: 'decline'}
+# Workspace physical key -> existing Spotify controller command index.
+MUSIC_KEYS = {9: 5, 10: 6, 11: 7, 6: 8, 4: 9, 5: 10, 0: 11}
+MUSIC_HOLD_LIMIT = 30.0
 LONG_PRESS = 0.7
 DOUBLE_PRESS = 0.32
 ACTION_DELAY = 0.09
@@ -19,7 +22,7 @@ class SlotTarget:
 class WorkspaceKeyRouter:
     """Adapter supplies finite actions and immutable review/turn bindings.
 
-    A held Music key suppresses AI routing already in W4; media comes in W5.
+    A fresh held Music key exclusively routes bounded Spotify commands.
     Snapshot-held keys never count as fresh presses. All delayed actions carry
     the router epoch, captured target and receipt time, never UI selection.
     """
@@ -32,6 +35,7 @@ class WorkspaceKeyRouter:
         self.pending = []
         self.last_tap = None
         self.music = False
+        self.music_since = float('inf')
         self.executing = False
         self.speech = None
         self.since = float('-inf')
@@ -51,6 +55,7 @@ class WorkspaceKeyRouter:
         self.pending.clear()
         self.speech = None
         self.music = False
+        self.music_since = float('inf')
         self.last_tap = tap
         self.since = self.clock()
         self.adapter.invalidate_review()
@@ -82,6 +87,8 @@ class WorkspaceKeyRouter:
         if index == 2:
             if pressed and fresh and index not in self.blocked:
                 self.music = True
+                self.music_since = when
+                self.blocked.update(self.held - {2})
                 self.pending.clear()
                 self.downs.clear()
                 self.last_tap = None
@@ -95,6 +102,11 @@ class WorkspaceKeyRouter:
                 self.pending.clear()
                 self.downs.clear()
                 self.adapter.invalidate_review()
+            return
+        if self.music:
+            if (pressed and fresh and index not in self.blocked and index in MUSIC_KEYS
+                    and when > self.music_since):
+                self.pending.append(('media', MUSIC_KEYS[index], self.epoch, now))
             return
         if self.suppressed or index in self.blocked or not fresh:
             self.downs.pop(index, None)
@@ -159,11 +171,19 @@ class WorkspaceKeyRouter:
             self.downs.clear()
             self.last_tap = None
             self.blocked.update(self.held)
+            if self.music:
+                self.music = False
+                self.adapter.invalidate_review()
             if self.speech is not None:
                 self.adapter.dispatch('speak_cancel', self.speech, lambda: True)
                 self.speech = None
             return
-        if self.suppressed:
+        if self.music and now - self.music_since >= MUSIC_HOLD_LIMIT:
+            # A missing release must not leave a persistent media layer.
+            # Snapshot-held Music still suppresses AI until physically released.
+            self.reset(self.held)
+            return
+        if self.suppressed and not self.music:
             self.pending.clear()
             return
         for index, (target, started, done) in tuple(self.downs.items()):
@@ -177,9 +197,9 @@ class WorkspaceKeyRouter:
             if now - started < ACTION_DELAY:
                 self.pending.append((action, target, epoch, started))
                 continue
-            def guard(epoch=epoch, started=started):
+            def guard(epoch=epoch, started=started, media=action == 'media'):
                 return (epoch == self.epoch and 0 <= self.clock() - started <= MAX_EVENT_AGE
-                        and not self.suppressed and self.adapter.context_valid()
+                        and (self.music if media else not self.suppressed) and self.adapter.context_valid()
                         and self.adapter.queue_empty())
             if guard():
                 self._invoke(action, target, guard)

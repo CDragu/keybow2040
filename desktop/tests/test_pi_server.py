@@ -102,12 +102,15 @@ class PiLinkSocketTests(unittest.TestCase):
         hw.close()
 
     def test_state_update_and_disconnect(self):
-        self.server.publish("working", cue="accepted", cue_id=8)
+        workspace = {'slots':['working','approval','completed','failed'],
+                     'selected':2, 'music':False, 'review':False}
+        self.server.publish("working", cue="accepted", cue_id=8, workspace=workspace)
         while True:
             event = wait_for(self.client.events, "state", 5)
             if event[2]["phase"] == "working":
                 break
         self.assertEqual(event[2]["cue"], "accepted")
+        self.assertEqual(event[2]['workspace'], workspace)
         self.server.close()
         event = wait_for(self.client.events, "disconnected", 5)
         self.assertEqual(event[1], self.client_epoch)

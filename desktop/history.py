@@ -169,6 +169,11 @@ class HistoryStore:
             WHERE t.conversation_id=? ORDER BY t.rowid
         """, (identity,))]
 
+    def latest_result(self, identity):
+        row = self.db.execute('SELECT id,state FROM turns WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1',
+                              (identity,)).fetchone()
+        return dict(row) if row else None
+
     def export_markdown(self, identity):
         chat = self.chat(identity)
         parts = [f"# {chat['title']}", f"Project: {chat['directory']}", f"Backend: {chat['backend']}"]

@@ -20,7 +20,8 @@ class FakeLink:
         self.events = queue.Queue()
         self.published = []
 
-    def publish(self, phase, arm=None, cue=None, cue_id=0, approval_keys=None):
+    def publish(self, phase, arm=None, cue=None, cue_id=0, approval_keys=None, workspace=None):
+        self.workspace = workspace
         self.approval_keys = approval_keys
         self.published.append((phase, arm, cue, cue_id))
 

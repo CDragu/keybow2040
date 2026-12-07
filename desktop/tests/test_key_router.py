@@ -1,6 +1,6 @@
 """Deterministic gesture/race tests with no Qt or real backend."""
 import unittest
-from desktop.key_router import SlotTarget, WorkspaceKeyRouter
+from desktop.key_router import SlotTarget, WorkspaceKeyRouter, MUSIC_KEYS, MUSIC_HOLD_LIMIT
 
 
 class Clock:
@@ -164,3 +164,102 @@ class FixedRouterTests(unittest.TestCase):
         self.edge(0)
         self.commit()
         self.assertEqual([a for a,_ in self.adapter.actions],['ask'])
+
+    def test_music_routes_all_seven_controls_once_without_ai_actions(self):
+        self.edge(2)
+        for key, command in MUSIC_KEYS.items():
+            self.clock.advance(.04)
+            self.edge(key)
+            self.edge(key)  # duplicate held down cannot repeat a toggle
+            self.commit()
+            self.assertEqual(self.adapter.actions[-1], ('media', command))
+            self.edge(key, False)
+        self.assertEqual(len(self.adapter.actions), 7)
+        for key in (1, 3, 7, 8):
+            self.tap(key)
+        self.commit()
+        self.assertEqual(len(self.adapter.actions), 7)
+
+    def test_music_release_cancels_queued_media_and_held_keys_need_release(self):
+        self.edge(2)
+        self.clock.advance()
+        self.edge(10)
+        self.edge(2, False)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [])
+        self.clock.advance()
+        self.edge(2)
+        self.edge(10)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [])
+        self.edge(10, False)
+        self.clock.advance()
+        self.edge(10)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [('media', 6)])
+
+    def test_press_held_before_music_never_becomes_media(self):
+        self.edge(9)
+        self.clock.advance()
+        self.edge(2)
+        self.edge(9, False)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [])
+        self.clock.advance()
+        self.tap(9)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [('media', 5)])
+
+    def test_music_stale_edges_and_backlog_do_not_send_commands(self):
+        self.edge(2, age=2)
+        self.clock.advance()
+        self.tap(10)
+        self.commit()
+        self.assertFalse(self.router.music)
+        self.assertEqual(self.adapter.actions, [])
+        self.edge(2, False)
+        self.clock.advance()
+        self.edge(2)
+        self.clock.advance()
+        self.edge(10, age=2)
+        self.commit()
+        self.edge(10, False)
+        self.tap(9)
+        self.adapter.empty = False
+        self.commit()
+        self.adapter.empty = True
+        self.commit()
+        self.assertEqual(self.adapter.actions, [])
+
+    def test_lost_music_release_times_out_and_never_enables_ai_while_held(self):
+        self.edge(2)
+        self.clock.advance(MUSIC_HOLD_LIMIT)
+        self.router.tick()
+        self.assertFalse(self.router.music)
+        self.assertTrue(self.router.suppressed)
+        self.tap(3)
+        self.tap(10)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [])
+        self.edge(2, False)
+        self.clock.advance()
+        self.tap(3)
+        self.commit()
+        self.assertEqual(self.adapter.actions, [('stop', self.adapter.current)])
+
+    def test_music_reset_and_lost_context_require_a_fresh_modifier(self):
+        for reset in ('epoch', 'lock'):
+            with self.subTest(reset=reset):
+                self.setUp()
+                self.edge(2)
+                self.clock.advance()
+                self.edge(10)
+                if reset == 'epoch':
+                    self.router.reset([2, 10])
+                else:
+                    self.adapter.live = False
+                    self.router.tick()
+                    self.adapter.live = True
+                self.commit()
+                self.assertFalse(self.router.music)
+                self.assertEqual(self.adapter.actions, [])

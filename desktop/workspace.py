@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 from desktop.core import Phase
 from desktop.workspace_theme import AeroBackground, SpringMark, STYLE, readable_font
+from keybow_net.effects import workspace_frame, WORKSPACE_SLOT_KEYS
 
 
 def label(text, name=None):
@@ -135,6 +136,8 @@ class WorkspaceWindow(QMainWindow):
             self.slot_buttons[n] = btn
             slots.addWidget(btn)
         layout.addLayout(slots)
+        self.music_status = label('', 'muted')
+        layout.addWidget(self.music_status)
 
         project_panel, project_layout = panel()
         project_layout.addWidget(label("CURRENT PROJECT", "section"))
@@ -146,6 +149,9 @@ class WorkspaceWindow(QMainWindow):
         self.review_button = QPushButton('Review selected request…')
         self.review_button.clicked.connect(lambda: controller.workspace_input.review.open())
         project_layout.addWidget(self.review_button)
+        self.ack_result_button = QPushButton('Mark result read')
+        self.ack_result_button.clicked.connect(controller.acknowledge_result)
+        project_layout.addWidget(self.ack_result_button)
         project_layout.addWidget(label(
             "Choose a saved chat or create one. Open a pending request to review its exact action.", "muted"))
         layout.addWidget(project_panel)
@@ -328,10 +334,17 @@ class WorkspaceWindow(QMainWindow):
             self.refresh_sidebar()
         chat = service.current_chat
         self.project.setText(session.project)
+        display = service.workspace_input.led_state()
+        colors = workspace_frame(display, 0)
         for slot, identity in service.history.slots().items():
             title = service.history.chat(identity)['title'] if identity else 'Empty'
             short = title if len(title) <= 14 else title[:13] + '…'
-            self.slot_buttons[slot].setText(f"{slot:02d} · {short}\n{service.chat_status(identity)}" if identity else f"{slot:02d} · Empty")
+            state = display['slots'][slot - 1]
+            text = {'empty': 'Empty', 'idle': 'Idle', 'working': 'Working', 'approval': 'Needs review',
+                    'completed': 'Completed · unread', 'failed': 'Error · unread'}[state]
+            self.slot_buttons[slot].setText(f"{slot:02d} · {short}\n{text}" if identity else f"{slot:02d} · Empty")
+            rgb = ','.join(str(v) for v in colors[WORKSPACE_SLOT_KEYS[slot - 1]])
+            self.slot_buttons[slot].setStyleSheet(f'QPushButton {{ border-bottom: 4px solid rgb({rgb}); }}')
             self.slot_buttons[slot].setChecked(bool(identity and identity == service.chat_id))
             self.slot_buttons[slot].setToolTip(title + ' · ' + service.chat_status(identity))
             self.slot_buttons[slot].setEnabled(not service.history_error or identity in service.runtimes)
@@ -363,6 +376,12 @@ class WorkspaceWindow(QMainWindow):
         self.status.setText(f"{chat['title'] if chat else 'Debug session'} · {backend} · {session.phase.value} · {service.active_count}/4 active · {service.pending_count} review(s)")
         self.link_button.setText('Disable Pi link' if service.keybow_server.running else 'Enable Pi link')
         self.review_button.setVisible(session.phase == Phase.APPROVAL)
+        self.ack_result_button.setVisible(bool(chat) and service.slot_led_status(service.chat_id) in ('completed', 'failed'))
+        self.ack_result_button.setEnabled(not service.busy and not service.history_error)
+        self.music_status.setText(
+            ('♫ Music held · 9 Previous · 10 Play/pause · 11 Next · 6 Vol− · 4 Vol+ · 5 Mute · 0 Open Spotify · '
+             if display['music'] else 'LEDs: blue working · amber review · green unread · red error · ')
+            + service.workspace_input.media_status)
         self.review_notice.setVisible(bool(service.pending_count))
         self.review_notice.setText(
             'Approval pending for this chat. Open Review selected request before deciding.' if session.phase == Phase.APPROVAL
@@ -391,7 +410,9 @@ class WorkspaceWindow(QMainWindow):
         self.connection.setText(
             f"Pi: {pi} · Policy: {sandbox} · Keys: Workspace · " +
             ('Approve 7 / Decline 8 require a foreground review.' if 'approval_keys_v2' in service.workspace_input.capabilities
-             else 'Fixed hardware approvals need the updated bridge; use the review buttons.'))
+             else 'Fixed hardware approvals need the updated bridge; use the review buttons.') +
+            ('' if 'workspace_leds_v2' in service.workspace_input.capabilities
+             else ' Per-slot LEDs need the W5 bridge.'))
 
     def hideEvent(self, event):
         super().hideEvent(event)
