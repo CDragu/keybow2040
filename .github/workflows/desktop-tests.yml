@@ -37,6 +37,11 @@ jobs:
           python -m pip install -r desktop/requirements.txt
           python -m unittest desktop.tests.test_core desktop.tests.test_spotify desktop.tests.test_settings desktop.tests.test_simulator desktop.tests.test_codex_backend desktop.tests.test_stdio desktop.tests.test_pi_server keybow_net.tests.test_protocol keybow_net.tests.test_effects keybow_net.tests.test_pairing pi.tests.test_bridge -v
 
+      - name: Workspace lifecycle and single-instance tests on Windows
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest desktop.tests.test_workspace_ui desktop.tests.test_instance_ui -v
+
   qt-offscreen:
     runs-on: ubuntu-latest
     env:
