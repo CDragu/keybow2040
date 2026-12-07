@@ -1,6 +1,6 @@
 # Keybow Codex Desktop V2 — Workspace and parallel conversations
 
-Status: **W1–W3 (including W1.5/W2.5) implemented; W4 next. Physical acceptance remains pending.**
+Status: **W1–W4 (including W1.5/W2.5) implemented; W5 next. Physical acceptance remains pending.**
 Date: 2026-12-07.
 
 This document is the handoff for the next implementation chat. It extends, rather
@@ -414,6 +414,44 @@ required before merge. W3 concurrent execution is still next.
 - Live account/device acceptance remains pending. W4 routing, W5 per-slot LEDs,
   and W6/W7 Quick Command/dictation are still future milestones.
 
+### W4 fixed routing and review authority (2026-12-07)
+
+- `desktop/key_router.py` implements the fixed mapping and captured gestures:
+  single-slot selection without focus, double-open, long-assignment, Ask to the
+  existing composer, Stop to an immutable turn, Approve once/Decline only after
+  visible review, and inert spares. No Send/New Chat/session-approval hardware
+  action exists. Music holds already suppress pending/held AI actions; actual
+  media and per-slot effects are W5. Speak captures a lifecycle target but does
+  not record audio until W7. Floating Quick Command is W6.
+- `workspace_review.py` provides one explicit foreground, painted review dialog
+  for the selected immutable session/thread/turn/item/RPC/process binding.
+  The exact command/diff/cwd/reason and only advertised choices are shown. Enter
+  does not default to approval. Fresh hardware release/down and a current arm
+  token are required; selection/opening alone cannot approve. All existing
+  real timeout/lock/queue-resolution/audit safeguards remain in force.
+- `workspace_input.py` bridges finite actions to the shared service. Mode/chat/
+  generation transitions, disconnect/reconnect and lock reset gesture state.
+  Held modifiers from snapshots never activate fresh actions. Review chords and
+  queued/stale actions are discarded. One owner routes physical keys at a time;
+  Debug retains its complete legacy view and original mapping. Desktop review
+  remains available on Pi loss after the old press has been invalidated.
+- **Demonstrated bridge limitation:** the existing Pi only tags approval keys
+  0–2. W4 therefore capability-gates fixed 7/8 hardware approval instead of
+  weakening freshness checks or changing the working image. Optional bridge
+  source advertises `approval_keys_v2` and accepts the bounded `approval_keys`
+  state extension, defaulting to legacy `[0,1,2]`. Fresh device-side tags and
+  mapped review LEDs support `[7,8]`. Old desktops/images remain compatible.
+  Windows fixed navigation/Ask/Stop and on-screen reviews work without reflash.
+  See the pairing guide for opt-in checkout updates; no image, Wi-Fi, secrets,
+  boot, OS or installer configuration is changed.
+- Tests cover deterministic slot/double/long gestures, immutable targets, stale/
+  duplicate/chord/modifier/reset races, foreground paint and native focus loss,
+  held approval across chat/connection generations, four pending reviews,
+  explicit UI session approval, old-bridge fallback, empty-slot isolation,
+  queued server resolution, legacy regression tests and an actual authenticated
+  PiClient/PiBridge/KeybowServer fixed-token round trip. Windows CI runs the new
+  domain/UI suites before merge. Hardware/account acceptance remains pending.
+
 ## 8. Acceptance checklist
 
 - [ ] Original Debug UI, simulator, real Codex, Pi pairing and Spotify tests pass.
@@ -422,7 +460,7 @@ required before merge. W3 concurrent execution is still next.
 - [x] Chats and drafts persist across restart; genuine thread continuation works (W2 automated protocol coverage; live account acceptance pending).
 - [x] Four slot assignments persist; no hidden automatic reassignment (W2).
 - [ ] Quick Command targets correct chat, preserves drafts, restores focus.
-- [ ] Ask/Speak/Music occupy bottom row; two primary spares inert.
+- [x] Ask/Speak/Music routing occupies bottom row; two primary spares inert (W4; audio/media functionality later).
 - [ ] Music down/up, duplicate events, chords, disconnect, lost release, lock,
       reconnect and mode transition tested; no accidental AI action.
 - [ ] All seven Spotify actions affect Spotify only, not other players.
@@ -463,7 +501,7 @@ and live device testing require owner verification.
 
 Read docs/windows-app-plan-v2.md, docs/windows-app-plan.md and desktop/README.md
 in CDragu/keybow2040 main. Inspect current implementation and tests. Continue V2
-stage by stage, starting W4 after W1/W1.5/W2/W2.5/W3, preserving Debug Mode and the working Pi image.
+stage by stage, starting W5 after W1/W1.5/W2/W2.5/W3/W4, preserving Debug Mode and the working Pi image.
 Use four active conversations, the fixed bottom-row Ask/Speak/Music layout,
 two unassigned primary spares and the momentary Spotify modifier. Maintain all
 approval safeguards. Write and run tests and update guides as each stage lands.

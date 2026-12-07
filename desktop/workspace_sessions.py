@@ -96,10 +96,14 @@ class WorkspaceSessions:
     def _fence_selection(self):
         """Disarm the old review; queued/held legacy keys cannot target a new chat."""
         previous = self.interface
+        self._routing_suspended = True
         self.interface = 'workspace'
         self.debug._forget_presentation()
         self.debug._poll_link()
         self.interface = previous
+        self._routing_suspended = False
+        self.workspace_input.reset(self.debug._physical_held, hide_review=True,
+                                   preserve_tap=self.workspace_input.router.executing)
         if not self.keybow_server.events.empty():
             return self._workspace_failure('Pi events are still arriving. Try selecting again.')
         self._blocked_keys = set(self.debug._physical_held)
@@ -243,6 +247,7 @@ class WorkspaceSessions:
         if not prompt.strip() or sandbox not in ('read-only', 'workspace-write'):
             return False
         runtime = self.current_runtime  # immutable target for all subsequent work
+        self.workspace_input.observe_context()
         try:
             scope = workspace_scope(chat['directory'])
             for other in self.all_runtimes():
@@ -273,6 +278,7 @@ class WorkspaceSessions:
             if not runtime.real.resume_error:
                 self.history.update_chat(self.chat_id, draft='')
             self.workspace_error = ''
+            self.workspace_input.observe_context()
             self.flush_history()
             if runtime.mode == 'simulator':
                 self.debug._schedule_auto()
@@ -286,7 +292,7 @@ class WorkspaceSessions:
             return None
         return TurnTarget(runtime, runtime.session.run_id, runtime.real.generation, runtime.real.turn_id)
 
-    def cancel_target(self, target, source='desktop'):
+    def cancel_target(self, target, source='desktop', input_guard=None):
         if target is None or self.closed:
             return False
         runtime = target.runtime
@@ -294,7 +300,8 @@ class WorkspaceSessions:
             return (runtime in self.all_runtimes() and runtime.busy
                     and runtime.session.run_id == target.run_id
                     and runtime.real.generation == target.generation
-                    and (target.turn_id is None or runtime.real.turn_id == target.turn_id))
+                    and (target.turn_id is None or runtime.real.turn_id == target.turn_id)
+                    and (input_guard is None or input_guard()))
         if not current():
             return False
         changed = (runtime.real.cancel(source=source, guard=current) if runtime.mode == 'real'
@@ -359,6 +366,8 @@ class WorkspaceSessions:
                 runtime.real.command = command
 
     def set_session_locked(self, locked):
+        if hasattr(self, 'workspace_input'):
+            self.workspace_input.reset(self.debug._physical_held, hide_review=locked)
         for runtime in self.all_runtimes():
             runtime.session.presented = None
             runtime.real.set_session_locked(locked)

@@ -61,6 +61,9 @@ class WorkspaceWindow(QMainWindow):
         self.chats_button = QPushButton("Chats")
         self.chats_button.clicked.connect(lambda: self.sidebar.setVisible(not self.sidebar.isVisible()))
         header.addWidget(self.chats_button)
+        self.link_button = QPushButton('Enable Pi link')
+        self.link_button.clicked.connect(controller.debug.toggle_pi_link)
+        header.addWidget(self.link_button)
         header.addWidget(self.debug_button)
         layout.addLayout(header)
         body = QHBoxLayout()
@@ -140,8 +143,11 @@ class WorkspaceWindow(QMainWindow):
         project_layout.addWidget(self.project)
         self.status = label("", "status")
         project_layout.addWidget(self.status)
+        self.review_button = QPushButton('Review selected request…')
+        self.review_button.clicked.connect(lambda: controller.workspace_input.review.open())
+        project_layout.addWidget(self.review_button)
         project_layout.addWidget(label(
-            "Choose a saved chat or create one. Approvals are reviewed in Debug Mode.", "muted"))
+            "Choose a saved chat or create one. Open a pending request to review its exact action.", "muted"))
         layout.addWidget(project_panel)
         self.review_notice = label(
             "Approval pending for the Debug session. Open Debug Mode to review it.", "badge")
@@ -355,10 +361,12 @@ class WorkspaceWindow(QMainWindow):
         self.workspace_notice.setText(notice)
         self.workspace_notice.setVisible(bool(notice))
         self.status.setText(f"{chat['title'] if chat else 'Debug session'} · {backend} · {session.phase.value} · {service.active_count}/4 active · {service.pending_count} review(s)")
+        self.link_button.setText('Disable Pi link' if service.keybow_server.running else 'Enable Pi link')
+        self.review_button.setVisible(session.phase == Phase.APPROVAL)
         self.review_notice.setVisible(bool(service.pending_count))
         self.review_notice.setText(
-            'Approval pending for this chat. Open Debug Mode to review it.' if session.phase == Phase.APPROVAL
-            else f'{service.pending_count} other chat(s) need review. Select their slot, then open Debug Mode.')
+            'Approval pending for this chat. Open Review selected request before deciding.' if session.phase == Phase.APPROVAL
+            else f'{service.pending_count} other chat(s) need review. Select their slot, then open its review.')
         draft = chat['draft'] if chat else session.prompt
         output = session.output
         if chat:
@@ -381,7 +389,14 @@ class WorkspaceWindow(QMainWindow):
         pi = "connected" if link.connected else "listening" if link.running else "disabled"
         sandbox = service.real_backend.sandbox if service.mode == "real" else "simulation"
         self.connection.setText(
-            f"Pi: {pi} · Policy: {sandbox} · Physical mapping: disabled in Workspace preview")
+            f"Pi: {pi} · Policy: {sandbox} · Keys: Workspace · " +
+            ('Approve 7 / Decline 8 require a foreground review.' if 'approval_keys_v2' in service.workspace_input.capabilities
+             else 'Fixed hardware approvals need the updated bridge; use the review buttons.'))
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if hasattr(self.controller, 'workspace_input'):
+            self.controller.workspace_input.review.invalidate(hide=True)
 
     def closeEvent(self, event):
         self.controller.window_close(self, event)

@@ -4,6 +4,17 @@ from keybow_net.effects import LightEngine, KEYS
 
 
 class EffectsTests(unittest.TestCase):
+    def test_workspace_review_keys_do_not_light_legacy_approval_keys(self):
+        engine = LightEngine(0)
+        engine.approval_keys = (7,8)
+        engine.set_phase('approval',0)
+        frame = engine.frame(.2)
+        self.assertGreater(frame[7][0],100)
+        self.assertGreater(frame[8][0],100)
+        self.assertEqual(frame[0],(23,9,17))
+        self.assertEqual(frame[1],(23,9,17))
+        self.assertEqual(frame[2],(23,9,17))
+
     def test_all_phases_have_bounded_rgb_frames(self):
         e = LightEngine()
         for phase in ("idle", "working", "approval", "completed",

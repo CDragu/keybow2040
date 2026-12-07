@@ -29,6 +29,7 @@ def blend(a, b, strength):
 
 class LightEngine:
     def __init__(self, now=0.0):
+        self.approval_keys = (0,1,2)
         self.phase = "offline"
         self.phase_since = now
         self.held = set()
@@ -80,7 +81,7 @@ class LightEngine:
                 intensity = (0.42 + 0.58 * (0.5 + 0.5 *
                              math.sin(rate * now - col * 0.8)))
                 color = clamp(tuple(v * intensity for v in base))
-            elif self.phase == "approval" and i in (0, 1, 2, 3):
+            elif self.phase == "approval" and i in (*self.approval_keys, 3):
                 pulse = 0.55 + 0.45 * (0.5 + 0.5 * math.sin(7 * now - col))
                 color = clamp((225 * pulse, 27 * pulse, 42 * pulse))
             elif self.phase == "completed" and age < 1.4:

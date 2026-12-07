@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W3)
+## V2 Workspace (W4)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -25,11 +25,63 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
    allow in-project edits without a separate review. **Stop turn** interrupts
    the task captured when you press it. Up to four assigned chats can now run
    concurrently; selecting another slot never interrupts an existing task.
-5. For approvals, open **Debug Mode** and read the complete foreground card.
-   The legacy approval keys and all original safeguards still apply. Pending
-   Debug reviews defer switching back to Workspace. You can select other chats
-   in Workspace while tasks or reviews are pending. Running/review-pending slots
-   cannot be reassigned, archived or deleted; idle slots remain available.
+5. For approvals, select the relevant chat and choose **Review selected
+   request…**. Read its exact command/diff, directory and reason in the separate
+   review window. Bring that window to the foreground to enable its allowed
+   choices. There is no default Enter-to-approve action. Closing/Escape keeps
+   the request pending; lock and expiry still decline it. Debug retains its
+   original review UI and mappings as a separate mode.
+
+### Fixed physical keys (Workspace)
+
+| Physical key | Action |
+| --- | --- |
+| 9 / 10 / 11 / 6 | Conversation slots 01 / 02 / 03 / 04 |
+| 7 | Approve once, only after visible foreground review and fresh key-down |
+| 8 | Decline, with the same review safeguards |
+| 3 | Stop the captured selected task |
+| 0 | Ask: show/focus the selected chat's existing bottom composer |
+| 1 | Speak: reserved routing/lifecycle; dictation arrives in W7 |
+| 2 | Momentary Music reservation: suppress physical AI actions while held; Spotify arrives in W5 |
+| 4 / 5 | Unassigned primary spares; no action |
+
+A single slot press selects without raising the app. A double press within
+320 ms opens the conversation; a 700 ms hold opens assignment UI. An empty
+slot opens chat selection/creation in software, never silently creates a chat.
+An empty selected slot cannot Stop/Ask/approve the previous chat. Assignment
+still requires an explicit click and confirmation for an occupied slot.
+
+**Ask in W4 focuses the existing composer.** The separate floating Quick Command
+and global shortcut come in W6. Speak does not record audio yet. Music reserves
+its hold immediately, clears pending gestures and requires held keys to be
+released and pressed again; no Spotify command is sent from Workspace in W4.
+Debug keeps its original seven live Spotify controls.
+
+Use **Enable Pi link** in Workspace (or Debug) after pairing; both use the same
+listener. The active window mode owns the physical mapping. Returning to a mode,
+selecting a chat, reconnecting, Windows lock or a new process/turn disarms prior
+review/gesture state. Duplicate, stale and wrong-generation events cannot replay
+a decision. Approve/Decline chords are discarded. Hardware never grants session
+approval; that remains an explicit review-window option only when advertised.
+
+### Bridge compatibility: keep the working image
+
+The existing Pi bridge only attaches review tokens to legacy keys 0–2. W4 cannot
+safely approve with 7/8 through that code. Existing images continue to support
+Workspace navigation, Ask/Stop and all legacy Debug controls; use on-screen
+Workspace review buttons for approvals. The footer explains when fixed hardware
+approval is unavailable. No reflash, Wi-Fi/pairing change or OS update is needed.
+
+The optional updated `pi/bridge.py` advertises `approval_keys_v2` in its
+authenticated snapshot. Together with `keybow_net/effects.py`, it accepts a bounded
+`approval_keys` state extension: `[0,1,2]` for Debug or `[7,8]` for Workspace.
+Fresh device-side timestamps and release-before-arm checks then apply to the
+correct keys; review LEDs follow that mapping. Old desktops ignore the extra
+capability and retain legacy behavior. New desktops never assume capability
+from a missing snapshot and never arm fixed keys on an old bridge. See the
+[optional bridge update guide](../docs/keybow-pairing.md#w4-optional-fixed-approval-key-bridge-update).
+This commit does not replace the owner's working image. Live hardware acceptance
+and actual key orientation remain separate from CI.
 
 ### Parallel work and project conflicts
 
@@ -58,8 +110,9 @@ their original runtime. An unsaved legacy Debug turn must finish or stop before
 saved-chat work; it cannot bypass the four-slot limit.
 
 Multiple chats may wait for review simultaneously. Select the relevant slot,
-then open Debug and inspect its foreground review card. Only that rendered,
-unlocked chat can arm legacy review keys. Session-specific tokens prevent
+then open its Workspace review window and inspect the foreground card. Only that rendered,
+unlocked chat can arm Workspace review keys (with a capable bridge), or the
+original keys when reviewing in Debug. Session-specific tokens prevent
 identical RPC IDs from different processes from matching. Selection clears the
 old presentation, drains queued physical actions and requires fresh released keys.
 All background real approvals retain the two-minute timeout and Windows-lock
@@ -97,12 +150,10 @@ while preserving the transcript. If history cannot be opened or written, the app
 shows the error and blocks new saved-chat turns; preserve the database for
 recovery rather than deleting it or overwriting it with an older app.
 
-Workspace physical key actions remain disabled until W4. Debug retains keys 0–4
-for Codex and 5–11 for Spotify, including background Spotify while Debug is the
-active mode. Switching views shares the same services, disarms approvals,
-discards queued gestures and requires held keys to be released. No Pi update or
-reflash is needed. The tray offers **Open Workspace**, **Debug Mode**, and **Quit**;
-Quit confirms active work. Quick Command and dictation follow in W6–W7.
+Debug retains keys 0–4 for Codex and 5–11 for Spotify, including background
+Spotify while Debug owns the mapping. Workspace now uses the fixed mapping above.
+Switching views shares the same services and disarms prior input. The tray offers
+**Open Workspace**, **Debug Mode**, and **Quit**; Quit confirms all active work.
 
 ### Codex resume protocol verification
 

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QWidget
 
 STYLE = """
 QMainWindow { background: #e5f3f5; }
+QDialog { background: #e8f6f1; }
 QWidget { color: #193f4b; font-size: 14px; }
 QLabel { background: transparent; border: none; }
 QLabel#eyebrow { color: #3c6871; font-size: 12px; font-weight: 600; }

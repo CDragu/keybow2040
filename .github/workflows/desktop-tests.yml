@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Core and fake backend tests
-        run: python -m unittest desktop.tests.test_sessions desktop.tests.test_audit desktop.tests.test_history desktop.tests.test_resume desktop.tests.test_core desktop.tests.test_spotify desktop.tests.test_settings desktop.tests.test_simulator desktop.tests.test_codex_backend desktop.tests.test_stdio desktop.tests.test_pi_server keybow_net.tests.test_protocol keybow_net.tests.test_effects keybow_net.tests.test_pairing pi.tests.test_bridge -v
+        run: python -m unittest desktop.tests.test_key_router desktop.tests.test_sessions desktop.tests.test_audit desktop.tests.test_history desktop.tests.test_resume desktop.tests.test_core desktop.tests.test_spotify desktop.tests.test_settings desktop.tests.test_simulator desktop.tests.test_codex_backend desktop.tests.test_stdio desktop.tests.test_pi_server keybow_net.tests.test_protocol keybow_net.tests.test_effects keybow_net.tests.test_pairing pi.tests.test_bridge -v
 
   domain-windows:
     runs-on: windows-latest
@@ -35,12 +35,12 @@ jobs:
       - name: Windows core and backend tests
         run: |
           python -m pip install -r desktop/requirements.txt
-          python -m unittest desktop.tests.test_sessions desktop.tests.test_audit desktop.tests.test_history desktop.tests.test_resume desktop.tests.test_core desktop.tests.test_spotify desktop.tests.test_settings desktop.tests.test_simulator desktop.tests.test_codex_backend desktop.tests.test_stdio desktop.tests.test_pi_server keybow_net.tests.test_protocol keybow_net.tests.test_effects keybow_net.tests.test_pairing pi.tests.test_bridge -v
+          python -m unittest desktop.tests.test_key_router desktop.tests.test_sessions desktop.tests.test_audit desktop.tests.test_history desktop.tests.test_resume desktop.tests.test_core desktop.tests.test_spotify desktop.tests.test_settings desktop.tests.test_simulator desktop.tests.test_codex_backend desktop.tests.test_stdio desktop.tests.test_pi_server keybow_net.tests.test_protocol keybow_net.tests.test_effects keybow_net.tests.test_pairing pi.tests.test_bridge -v
 
       - name: Workspace lifecycle and single-instance tests on Windows
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m unittest desktop.tests.test_parallel_ui desktop.tests.test_workspace_ui desktop.tests.test_history_ui desktop.tests.test_instance_ui -v
+        run: python -m unittest desktop.tests.test_workspace_routing_ui desktop.tests.test_parallel_ui desktop.tests.test_workspace_ui desktop.tests.test_history_ui desktop.tests.test_instance_ui -v
 
   qt-offscreen:
     runs-on: ubuntu-latest

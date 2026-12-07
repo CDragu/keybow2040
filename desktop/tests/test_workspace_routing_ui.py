@@ -1,0 +1,308 @@
+"""W4 fixed physical mappings, foreground review proofs and multi-chat races."""
+import os
+from pathlib import Path
+import time
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
+from desktop.app import MainWindow
+from desktop.core import Phase
+from desktop.tests.test_codex_backend import FakeTransport
+from desktop.tests.test_physical_ui import FakeLink
+from desktop.tests.test_spotify_ui import FakeSpotify
+
+
+class WorkspaceRoutingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): cls.app = QApplication.instance() or QApplication([])
+    def setUp(self):
+        self.window = MainWindow(spotify=FakeSpotify())
+        self.c = self.window.controller
+        self.window.auto_play.setChecked(False)
+        self.c.real_backend.process_factory = FakeTransport
+        self.c.show_workspace()
+        self.ids = []
+        for n in range(1,5):
+            self.ids.append(self.c.create_chat(Path.cwd(),f'Chat {n}','real'))
+            self.c.assign_slot(n)
+        self.c.select_slot(1)
+        self.link = FakeLink()
+        self.window.keybow_server = self.link
+        self.link.events.put(('connected',1))
+        self.link.events.put(('snapshot',1,[],frozenset({'approval_keys_v2'})))
+        self.window._poll_link()
+        QTest.qWait(40)
+    def tearDown(self):
+        self.c.shutdown()
+        if self.c.workspace_input.review.dialog:
+            self.c.workspace_input.review.dialog.close()
+        self.c.workspace.close()
+        self.window.close()
+        self.app.processEvents()
+    def edge(self, key, down=True, arm=None, *, epoch=None, age=0):
+        # A fresh human press follows a routing fence by a distinct clock tick.
+        # Windows monotonic clocks may repeat the timestamp of the last release
+        # (which can select a slot and reset routing). Equality must stay inert.
+        if down:
+            QTest.qWait(35)
+        self.link.events.put(('key',epoch or self.link.connection_epoch,key,down,arm,time.monotonic()-age))
+        self.window._poll_link()
+    def tap(self, key):
+        self.edge(key)
+        QTest.qWait(35)
+        self.edge(key,False)
+    def commit(self): QTest.qWait(140)
+    def start(self, slot):
+        self.c.select_slot(slot)
+        self.c.submit_chat(f'Task {slot}')
+        runtime = self.c.current_runtime
+        wire = runtime.real.transport
+        for msg in ({'id':1,'result':{}}, {'id':2,'result':{'thread':{'id':f'thread-{slot}'}}},
+                    {'id':3,'result':{'turn':{'id':f'turn-{slot}'}}}):
+            wire.feed(msg)
+            runtime.real.poll()
+        self.window._poll_link()
+        QTest.qWait(35)
+        return runtime,wire
+    def request(self, slot):
+        runtime,wire = self.start(slot)
+        wire.feed({'method':'item/started','params':{'threadId':f'thread-{slot}','turnId':f'turn-{slot}',
+            'item':{'id':'item','type':'commandExecution','command':'echo safe','cwd':runtime.session.project}}})
+        wire.feed({'id':55,'method':'item/commandExecution/requestApproval','params':{
+            'threadId':f'thread-{slot}','turnId':f'turn-{slot}','itemId':'item','reason':'Review',
+            'availableDecisions':['accept','acceptForSession','decline']}})
+        runtime.real.poll()
+        return runtime,wire
+    def open_review(self):
+        authority = self.c.workspace_input.review
+        self.assertTrue(authority.open())
+        d = authority.dialog
+        # Native foreground is controlled explicitly in offscreen fixtures only.
+        for obj,name in ((d.windows,'is_foreground'),(d,'isActiveWindow')):
+            p = patch.object(obj,name,return_value=True)
+            p.start()
+            self.addCleanup(p.stop)
+        d.update()
+        QTest.qWait(70)
+        self.window._poll_link()
+        self.assertTrue(authority.valid(authority.target(),'once'))
+        return authority,d
+
+    def test_no_review_no_hardware_then_rendered_review_accepts_once(self):
+        runtime,wire = self.request(1)
+        self.edge(7,arm='invented')
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        self.edge(7,False)
+        authority,d = self.open_review()
+        arm = authority.hardware_arm()
+        self.assertTrue(arm)
+        self.assertEqual(self.link.approval_keys,[7,8])
+        self.edge(7,arm=arm)
+        self.commit()
+        self.assertEqual(wire.responses,[(55,{'decision':'accept'})],
+                         f'router={vars(self.c.workspace_input.router)} arm={authority.hardware_arm()} presented={authority.presented}')
+        self.edge(7,arm=arm)
+        self.commit()
+        self.assertEqual(len(wire.responses),1)
+        self.assertEqual(runtime.session.phase,Phase.WORKING)
+
+    def test_legacy_bridge_never_arms_fixed_keys_but_desktop_review_works(self):
+        self.c.workspace_input.capabilities = frozenset()
+        runtime,wire = self.request(1)
+        authority,d = self.open_review()
+        self.assertIsNone(authority.hardware_arm())
+        self.assertIsNone(self.link.approval_keys)
+        self.edge(7,arm='old-token')
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        d.buttons['once'].click()
+        self.assertEqual(wire.responses,[(55,{'decision':'accept'})])
+
+    def test_held_cross_chat_press_cannot_approve_another_request(self):
+        one,wire1 = self.request(1)
+        authority,d = self.open_review()
+        old_arm = authority.hardware_arm()
+        self.edge(7,arm=old_arm)
+        two,wire2 = self.request(2)  # fences old pending decision, keeps key held
+        authority,d = self.open_review()
+        self.assertIsNone(authority.hardware_arm())
+        self.edge(7,arm=old_arm)
+        self.commit()
+        self.assertEqual(wire1.responses,[])
+        self.assertEqual(wire2.responses,[])
+        self.edge(7,False)
+        QTest.qWait(35)
+        fresh = authority.hardware_arm()
+        self.assertTrue(fresh)
+        self.assertNotEqual(old_arm,fresh)
+        self.edge(7,arm=old_arm)
+        self.commit()
+        self.assertEqual(wire2.responses,[])
+        self.edge(7,False)
+        self.edge(7,arm=fresh)
+        self.commit()
+        self.assertEqual(wire1.responses,[])
+        self.assertEqual(wire2.responses,[(55,{'decision':'accept'})])
+
+    def test_approve_decline_chord_and_music_hold_never_approve(self):
+        runtime,wire = self.request(1)
+        authority,d = self.open_review()
+        arm = authority.hardware_arm()
+        self.edge(7,arm=arm)
+        self.edge(8,arm=arm)
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        self.edge(7,False)
+        self.edge(8,False)
+        QTest.qWait(40)
+        arm = authority.hardware_arm()
+        self.edge(7,arm=arm)
+        self.edge(2)
+        for key in (0,1,3,8): self.edge(key,arm=arm)
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        self.assertEqual(runtime.session.phase,Phase.APPROVAL)
+        self.assertIsNone(authority.hardware_arm())
+        self.edge(2,False)
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        for key in (0,1,3,7,8): self.edge(key,False)
+        QTest.qWait(70)
+        self.edge(8,arm=authority.hardware_arm())
+        self.commit()
+        self.assertEqual(wire.responses,[(55,{'decision':'decline'})])
+
+    def test_slot_select_does_not_focus_double_opens_and_long_opens_assignment(self):
+        self.c.workspace.hide()
+        self.tap(10)
+        self.assertEqual(self.c.chat_id,self.ids[1])
+        self.assertFalse(self.c.workspace.isVisible())
+        self.tap(10)
+        self.assertTrue(self.c.workspace.isVisible())
+        QTest.qWait(40)
+        self.edge(6)
+        QTest.qWait(780)
+        self.assertEqual(self.c.workspace.slot_picker.currentData(),4)
+        self.edge(6,False)
+        self.assertEqual(list(self.c.history.slots().values()),self.ids)
+        self.assertEqual(len(self.c.history.chats()),4)
+
+    def test_ask_focuses_captured_draft_spares_inert_and_stop_is_isolated(self):
+        one,wire1 = self.start(1)
+        two,wire2 = self.start(2)
+        self.c.save_draft('Keep this draft')
+        self.c.workspace.hide()
+        self.tap(0)
+        self.commit()
+        self.assertTrue(self.c.workspace.isVisible())
+        self.assertEqual(self.c.workspace.prompt.toPlainText(),'Keep this draft')
+        for key in (4,5): self.tap(key)
+        self.commit()
+        self.assertEqual(one.session.phase,Phase.WORKING)
+        self.assertEqual(two.session.phase,Phase.WORKING)
+        self.tap(3)
+        self.commit()
+        self.assertEqual(two.session.phase,Phase.CANCELLED)
+        self.assertEqual(one.session.phase,Phase.WORKING)
+        self.assertEqual(wire2.sent[-1][1],'turn/interrupt')
+        self.assertFalse(any(m == 'turn/interrupt' for _,m,_ in wire1.sent))
+
+    def test_disconnect_snapshot_lock_and_wrong_generation_cannot_approve(self):
+        runtime,wire = self.request(1)
+        authority,d = self.open_review()
+        arm = authority.hardware_arm()
+        self.edge(7,arm=arm)
+        self.link.connected = False
+        self.link.events.put(('disconnected',1))
+        self.window._poll_link()
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        self.link.connected = True
+        self.link.connection_epoch = 2
+        self.link.events.put(('connected',2))
+        self.link.events.put(('snapshot',2,[7],frozenset({'approval_keys_v2'})))
+        self.window._poll_link()
+        self.edge(7,arm=arm,epoch=1)
+        self.commit()
+        self.assertEqual(wire.responses,[])
+        self.window._set_session_locked(True)
+        self.assertEqual(wire.responses,[(55,{'decision':'decline'})])
+        self.assertIsNone(authority.hardware_arm())
+
+    def test_four_pending_reviews_only_selected_window_decides_and_lock_declines_rest(self):
+        pending = [self.request(slot) for slot in range(1,5)]
+        authority,d = self.open_review()
+        self.assertEqual(self.c.pending_count,4)
+        self.assertIn('Chat 4',d.heading.text())
+        d.buttons['session'].click()  # explicit UI only; hardware has no session key
+        self.assertEqual(pending[3][1].responses,[(55,{'decision':'acceptForSession'})])
+        self.assertTrue(all(not wire.responses for _,wire in pending[:3]))
+        self.window._set_session_locked(True)
+        for runtime,wire in pending[:3]:
+            self.assertEqual(wire.responses,[(55,{'decision':'decline'})])
+        self.assertEqual(len(pending[3][1].responses),1)
+        self.assertEqual(self.c.pending_count,0)
+
+    def test_enter_is_not_default_approval_and_escape_only_closes_review(self):
+        runtime,wire = self.request(1)
+        authority,d = self.open_review()
+        d.buttons['once'].setFocus()
+        QTest.keyClick(d.buttons['once'],Qt.Key_Return)
+        self.assertEqual(wire.responses,[])
+        QTest.keyClick(d,Qt.Key_Escape)
+        self.assertFalse(d.isVisible())
+        self.assertEqual(runtime.session.phase,Phase.APPROVAL)
+        self.assertEqual(wire.responses,[])
+        self.assertIsNone(authority.hardware_arm())
+
+    def test_empty_slot_opens_picker_and_never_uses_the_previous_chat_for_stop(self):
+        one,wire = self.start(1)
+        self.c.history.assign(2,None)  # an explicitly unassigned physical slot
+        before = len(self.c.history.chats())
+        self.tap(10)
+        self.assertEqual(self.c.selected_slot,2)
+        self.assertEqual(self.c.workspace.slot_picker.currentData(),2)
+        self.assertEqual(len(self.c.history.chats()),before)
+        self.tap(3)
+        self.commit()
+        self.assertEqual(one.session.phase,Phase.WORKING)
+        self.assertFalse(any(m == 'turn/interrupt' for _,m,_ in wire.sent))
+
+    def test_desktop_review_remains_available_without_pi_and_stale_click_is_rejected(self):
+        runtime,wire = self.request(1)
+        authority,d = self.open_review()
+        d.buttons['once'].pressed.emit()
+        self.link.connected = False
+        self.link.events.put(('disconnected',1))
+        self.window._poll_link()
+        self.assertTrue(d.isVisible())
+        d.buttons['once'].clicked.emit()
+        self.assertEqual(wire.responses,[])
+        d.update()
+        QTest.qWait(80)
+        self.assertTrue(authority.valid(authority.target(),'once'))
+        d.buttons['once'].click()
+        self.assertEqual(wire.responses,[(55,{'decision':'accept'})])
+
+    def test_native_foreground_loss_and_queued_server_resolution_win(self):
+        runtime,wire = self.request(1)
+        authority,d = self.open_review()
+        arm = authority.hardware_arm()
+        self.edge(7,arm=arm)
+        with patch.object(d.windows,'is_foreground',return_value=False):
+            self.commit()
+            self.assertEqual(wire.responses,[])
+            self.assertIsNone(authority.hardware_arm())
+        self.edge(7,False)
+        d.update()
+        QTest.qWait(80)
+        arm = authority.hardware_arm()
+        self.edge(7,arm=arm)
+        wire.feed({'method':'serverRequest/resolved','params':{'threadId':'thread-1','requestId':55}})
+        self.commit()
+        self.assertEqual(wire.responses,[])
