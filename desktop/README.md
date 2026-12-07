@@ -4,7 +4,7 @@ Keybow Codex is a Windows desktop app for the original 12-key Keybow on a Pi
 Zero WH. It includes a virtual keypad, an offline simulator, and a connection to
 the local Codex CLI.
 
-## V2 Workspace (W2)
+## V2 Workspace (W2 + W2.5)
 
 Workspace now saves local projects, conversations, drafts, messages and turn
 outcomes. It keeps the spring Aero theme from W1.5. Use **Chats** to collapse or
@@ -18,14 +18,20 @@ simulator scenarios and foreground approval cards. Debug retains its dark UI.
    create another chat to use a different folder or backend.
 3. Select **Slot 01–04 → Assign**. An occupied slot requires confirmation before
    replacement. Creating more saved chats never reshuffles the four slots.
-4. Type a request and choose **Send**. New chats, startup and chat selection
+4. Read the scrolling conversation above and type in the composer at the bottom.
+   **Send** is inside the composer, alongside **Stop** and the **Read-only** /
+   **Workspace write** radio buttons. Select a policy and choose **Send**. New chats, startup and chat selection
    default to **Read-only**. **Workspace write** is an explicit choice that can
    allow in-project edits without a separate review. **Stop turn** interrupts
-   the current task. W2 runs one turn at a time; W3 adds concurrent execution.
+   the current task. W2.5 runs one turn at a time; W3 adds concurrent execution.
 5. For approvals, open **Debug Mode** and read the complete foreground card.
    The legacy approval keys and all original safeguards still apply. Pending
    Debug reviews defer switching back to Workspace. Selection, reassignment,
    archive and deletion are blocked while work or approvals are outstanding.
+
+While reading earlier messages, new output preserves your scroll position. If
+you are already at the bottom, the view follows incoming text. Selecting a
+different conversation opens its latest messages.
 
 The sidebar searches titles, drafts, project paths and saved message content.
 **Pin**, **Archive/Restore**, **Export Markdown…**, and **Delete chat…** operate

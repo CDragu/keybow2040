@@ -38,6 +38,17 @@ QPlainTextEdit {
     selection-color: #153d49;
 }
 QPlainTextEdit:focus { border: 2px solid #277888; padding: 11px; }
+QFrame#composer { background: #f7fcfd; border: 1px solid #a9ced4; border-radius: 22px; }
+QPlainTextEdit#composerInput { background: transparent; border: none; padding: 8px; }
+QPlainTextEdit#composerInput:focus { border: 1px solid #277888; border-radius: 12px; padding: 7px; }
+QRadioButton { background: transparent; spacing: 6px; color: #355e68; }
+QRadioButton:disabled { color: #61777e; }
+QRadioButton::indicator { width: 15px; height: 15px; border-radius: 8px; border: 1px solid #80aeb6; background: white; }
+QRadioButton::indicator:checked { background: #277888; border: 3px solid #c5e8dc; width: 11px; height: 11px; }
+QRadioButton:focus { outline: 1px solid #277888; }
+QPushButton#sendMessage { color: white; background: #277888; border-color: #277888; }
+QPushButton#sendMessage:hover { background: #1e6371; }
+QPushButton#sendMessage:disabled { color: #61777e; background: #edf4f4; border-color: #d4e0e3; }
 QPushButton {
     color: #204d59;
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
