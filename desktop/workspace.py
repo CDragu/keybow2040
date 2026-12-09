@@ -4,12 +4,12 @@ import sqlite3
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QPlainTextEdit, QPushButton, QRadioButton, QButtonGroup, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
+    QPlainTextEdit, QPushButton, QRadioButton, QButtonGroup, QSizePolicy, QToolButton, QVBoxLayout,
 )
 from desktop.core import Phase
-from desktop.workspace_theme import AeroBackground, SpringMark, STYLE, readable_font
+from desktop.workspace_theme import AeroBackground, STYLE, readable_font
 from keybow_net.effects import workspace_frame, WORKSPACE_SLOT_KEYS
 from desktop.chat_view import ChatView
 
@@ -36,7 +36,7 @@ class WorkspaceWindow(QMainWindow):
     def __init__(self, controller):
         super().__init__()
         self.controller = controller
-        self._sidebar_revision = None
+        self._manager_revision = None
         self._rendering = False
         self._pressed_message = None
         self.setWindowTitle("Keybow Codex • Workspace")
@@ -51,17 +51,15 @@ class WorkspaceWindow(QMainWindow):
         layout.setSpacing(12)
         header = QHBoxLayout()
         header.setSpacing(16)
-        header.addWidget(SpringMark())
-        title = QVBoxLayout()
-        title.setSpacing(2)
-        title.addWidget(label("KEYBOW / YOUR WORKSPACE", "eyebrow"))
-        title.addWidget(label("A little space to bloom.", "brand"))
-        header.addLayout(title, 1)
+        self.project = label("", "brand")
+        self.project.setWordWrap(False)
+        self.project.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        header.addWidget(self.project, 1)
         self.debug_button = QPushButton("Open Debug Mode")
         self.debug_button.setCursor(Qt.PointingHandCursor)
         self.debug_button.clicked.connect(controller.show_debug)
-        self.chats_button = QPushButton("Chats")
-        self.chats_button.clicked.connect(lambda: self.sidebar.setVisible(not self.sidebar.isVisible()))
+        self.chats_button = QPushButton("Projects && Chats…")
+        self.chats_button.clicked.connect(lambda: self.open_projects())
         header.addWidget(self.chats_button)
         self.quick_button = QPushButton('Quick Command')
         self.quick_button.clicked.connect(controller.show_quick_command)
@@ -71,74 +69,15 @@ class WorkspaceWindow(QMainWindow):
         header.addWidget(self.link_button)
         header.addWidget(self.debug_button)
         layout.addLayout(header)
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        layout.addLayout(body, 1)
-        self.sidebar, side = panel()
-        self.sidebar.setFixedWidth(244)
-        body.addWidget(self.sidebar)
-        side.addWidget(label("PROJECTS & CHATS", "section"))
-        self.project_picker = QComboBox()
-        side.addWidget(self.project_picker)
-        self.add_project_button = QPushButton("Add project…")
-        self.add_project_button.clicked.connect(self.add_project)
-        side.addWidget(self.add_project_button)
-        self.backend_picker = QComboBox()
-        self.backend_picker.addItem("Real Codex (local)", "real")
-        self.backend_picker.addItem("Simulator (offline)", "simulator")
-        side.addWidget(self.backend_picker)
-        self.new_chat_button = QPushButton("New chat")
-        self.new_chat_button.clicked.connect(self.new_chat)
-        side.addWidget(self.new_chat_button)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search chats and messages")
-        self.search.setAccessibleName("Search saved conversations")
-        side.addWidget(self.search)
-        self.archived = QCheckBox("Archived chats")
-        side.addWidget(self.archived)
-        self.chat_list = QListWidget()
-        self.chat_list.setAccessibleName("Saved conversations")
-        side.addWidget(self.chat_list, 1)
-        self.chat_list.currentItemChanged.connect(self.select_chat)
-        self.project_picker.currentIndexChanged.connect(self.refresh_sidebar)
-        self.search.textChanged.connect(self.refresh_sidebar)
-        self.archived.toggled.connect(self.refresh_sidebar)
-        assign = QHBoxLayout()
-        self.slot_picker = QComboBox()
-        for n in range(1, 5):
-            self.slot_picker.addItem(f"Slot {n:02d}", n)
-        assign.addWidget(self.slot_picker)
-        self.assign_button = QPushButton("Assign")
-        self.assign_button.clicked.connect(self.assign_slot)
-        assign.addWidget(self.assign_button)
-        side.addLayout(assign)
-        actions = QHBoxLayout()
-        self.pin_button = QPushButton("Pin")
-        self.pin_button.clicked.connect(lambda: self.change_metadata('pinned'))
-        self.archive_button = QPushButton("Archive")
-        self.archive_button.clicked.connect(lambda: self.change_metadata('archived'))
-        actions.addWidget(self.pin_button)
-        actions.addWidget(self.archive_button)
-        side.addLayout(actions)
-        self.export_button = QPushButton("Export Markdown…")
-        self.export_button.clicked.connect(self.export_chat)
-        side.addWidget(self.export_button)
-        self.delete_button = QPushButton("Delete chat…")
-        self.delete_button.clicked.connect(self.delete_chat)
-        side.addWidget(self.delete_button)
-        detail = QWidget()
-        body.addWidget(detail, 1)
-        layout = QVBoxLayout(detail)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        self.build_projects_window()
         slots = QHBoxLayout()
         self.slot_buttons = {}
         for n in range(1, 5):
             btn = QPushButton(f"{n:02d} · Empty")
             btn.setCheckable(True)
-            btn.clicked.connect(lambda _checked=False, slot=n: controller.select_slot(slot))
+            btn.clicked.connect(lambda _checked=False, slot=n: self.select_workspace_slot(slot))
             self.slot_buttons[n] = btn
-            slots.addWidget(btn)
+            slots.addWidget(btn, 1)
         layout.addLayout(slots)
         self.music_status = label('', 'muted')
         layout.addWidget(self.music_status)
@@ -150,22 +89,16 @@ class WorkspaceWindow(QMainWindow):
         voice_row.addWidget(self.voice_status,1)
         layout.addLayout(voice_row)
 
-        project_panel, project_layout = panel()
-        project_layout.addWidget(label("CURRENT PROJECT", "section"))
-        self.project = label("")
-        self.project.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        project_layout.addWidget(self.project)
-        self.status = label("", "status")
-        project_layout.addWidget(self.status)
+        chat_status = QHBoxLayout()
+        self.status = label("", "muted")
+        chat_status.addWidget(self.status, 1)
         self.review_button = QPushButton('Review selected request…')
         self.review_button.clicked.connect(lambda: controller.workspace_input.review.open())
-        project_layout.addWidget(self.review_button)
+        chat_status.addWidget(self.review_button)
         self.ack_result_button = QPushButton('Mark result read')
         self.ack_result_button.clicked.connect(controller.acknowledge_result)
-        project_layout.addWidget(self.ack_result_button)
-        project_layout.addWidget(label(
-            "Choose a saved chat or create one. Open a pending request to review its exact action.", "muted"))
-        layout.addWidget(project_panel)
+        chat_status.addWidget(self.ack_result_button)
+        layout.addLayout(chat_status)
         self.review_notice = label(
             "Approval pending for the Debug session. Open Debug Mode to review it.", "badge")
         layout.addWidget(self.review_notice)
@@ -175,7 +108,7 @@ class WorkspaceWindow(QMainWindow):
         conversation_header.addWidget(label('CONVERSATION','section'),1)
         self.context_button = QPushButton('Context…')
         self.context_button.clicked.connect(controller.rich.open_context)
-        self.activity_button = QPushButton('Activity & diff…')
+        self.activity_button = QPushButton('Activity && diff…')
         self.activity_button.clicked.connect(controller.rich.open_activity)
         conversation_header.addWidget(self.context_button)
         conversation_header.addWidget(self.activity_button)
@@ -232,13 +165,117 @@ class WorkspaceWindow(QMainWindow):
         controller.changed.connect(self.render)
         self.render()
 
+    def build_projects_window(self):
+        self.projects_window = QDialog(self)
+        self.projects_window.setWindowTitle("Projects & Chats")
+        self.projects_window.resize(600, 500)
+        side = QVBoxLayout(self.projects_window)
+        side.setContentsMargins(20, 16, 20, 16)
+        side.setSpacing(10)
+        self.project_picker = QComboBox()
+        projects = QHBoxLayout()
+        self.project_picker.setAccessibleName("Project filter")
+        projects.addWidget(self.project_picker, 1)
+        self.add_project_button = QPushButton("Add project…")
+        self.add_project_button.clicked.connect(self.add_project)
+        projects.addWidget(self.add_project_button)
+        side.addLayout(projects)
+        self.project_path = QLineEdit()
+        self.project_path.setReadOnly(True)
+        self.project_path.setAccessibleName("Project folder path")
+        side.addWidget(self.project_path)
+        create = QHBoxLayout()
+        self.backend_picker = QComboBox()
+        self.backend_picker.addItem("Real Codex (local)", "real")
+        self.backend_picker.addItem("Simulator (offline)", "simulator")
+        self.backend_picker.setAccessibleName("New chat backend")
+        create.addWidget(self.backend_picker, 1)
+        self.new_chat_button = QPushButton("New chat")
+        self.new_chat_button.clicked.connect(self.new_chat)
+        create.addWidget(self.new_chat_button)
+        side.addLayout(create)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search chats and messages")
+        self.search.setAccessibleName("Search saved conversations")
+        side.addWidget(self.search)
+        self.archived = QCheckBox("Archived chats")
+        side.addWidget(self.archived)
+        self.chat_list = QListWidget()
+        self.chat_list.setAccessibleName("Saved conversations")
+        side.addWidget(self.chat_list, 1)
+        self.chat_list.currentItemChanged.connect(self.render_manager_actions)
+        self.chat_list.itemActivated.connect(self.open_saved_chat)
+        self.project_picker.currentIndexChanged.connect(self.refresh_manager)
+        self.search.textChanged.connect(self.refresh_manager)
+        self.archived.toggled.connect(self.refresh_manager)
+        assign = QHBoxLayout()
+        self.slot_picker = QComboBox()
+        for n in range(1, 5):
+            self.slot_picker.addItem(f"Slot {n:02d}", n)
+        assign.addWidget(self.slot_picker)
+        self.assign_button = QPushButton("Assign to Slot")
+        self.assign_button.clicked.connect(self.assign_slot)
+        assign.addWidget(self.assign_button)
+        assign.addStretch(1)
+        self.open_chat_button = QPushButton("Open Chat")
+        self.open_chat_button.clicked.connect(self.open_saved_chat)
+        assign.addWidget(self.open_chat_button)
+        side.addLayout(assign)
+        self.chat_actions = QToolButton()
+        self.chat_actions.setText("⋯")
+        self.chat_actions.setAccessibleName("More chat actions")
+        self.chat_actions.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.chat_actions)
+        self.pin_action = menu.addAction("Pin", lambda: self.change_metadata('pinned'))
+        self.archive_action = menu.addAction("Archive", lambda: self.change_metadata('archived'))
+        self.export_action = menu.addAction("Export Markdown…", self.export_chat)
+        self.delete_action = menu.addAction("Delete chat…", self.delete_chat)
+        self.chat_actions.setMenu(menu)
+        assign.addWidget(self.chat_actions)
+        self.manager_notice = label("", "badge")
+        side.addWidget(self.manager_notice)
+        for button in self.projects_window.findChildren(QPushButton):
+            button.setAutoDefault(False)
+
+    def select_workspace_slot(self, slot):
+        self.controller.select_slot(slot)
+        if not self.controller.history.slots()[slot]:
+            self.open_projects(slot)
+
+    def open_projects(self, slot=None):
+        service = self.controller
+        if not self.projects_window.isVisible():
+            chat = service.current_chat
+            self.search.blockSignals(True)
+            self.archived.blockSignals(True)
+            self.search.clear()
+            self.archived.setChecked(bool(chat and chat['archived']))
+            self.search.blockSignals(False)
+            self.archived.blockSignals(False)
+            self.refresh_manager(selected_id=service.chat_id, reset_project=True)
+        self.slot_picker.setCurrentIndex((slot or service.selected_slot) - 1)
+        self.projects_window.show()
+        self.projects_window.raise_()
+        self.projects_window.activateWindow()
+        (self.chat_list if slot else self.search).setFocus()
+
+    def manager_chat_id(self):
+        item = self.chat_list.currentItem()
+        return item.data(Qt.UserRole) if item else None
+
+    def open_saved_chat(self):
+        identity = self.manager_chat_id()
+        if identity and self.controller.select_chat(identity):
+            self.projects_window.accept()
+            self.response.setFocus()
+
     def add_project(self):
-        directory = QFileDialog.getExistingDirectory(self, "Add project folder")
+        directory = QFileDialog.getExistingDirectory(self.projects_window, "Add project folder")
         if directory:
             try:
                 project = self.controller.history.project(directory)
                 self.controller.history_revision += 1
-                self.refresh_sidebar()
+                self.refresh_manager()
                 self.project_picker.setCurrentIndex(self.project_picker.findData(project['id']))
             except (OSError, ValueError, sqlite3.Error) as exc:
                 self.controller._workspace_failure(exc)
@@ -251,51 +288,62 @@ class WorkspaceWindow(QMainWindow):
         if not identity:
             return
         project = next(p for p in self.controller.history.projects() if p['id'] == identity)
-        title, ok = QInputDialog.getText(self, "New chat", "Chat title")
+        title, ok = QInputDialog.getText(self.projects_window, "New chat", "Chat title")
         if ok and title.strip():
-            self.controller.create_chat(project['directory'], title, self.backend_picker.currentData())
-
-    def select_chat(self, current, previous):
-        if current:
-            self.controller.select_chat(current.data(Qt.UserRole))
-            self.reset_sandbox()
+            identity = self.controller.create_chat(project['directory'], title, self.backend_picker.currentData())
+            if identity:
+                self.archived.setChecked(False)
+                self.search.clear()
+                self.refresh_manager(selected_id=identity)
 
     def assign_slot(self):
         service = self.controller
+        identity = self.manager_chat_id()
+        if not identity:
+            return
         slot = self.slot_picker.currentData()
         old = service.history.slots()[slot]
-        replace = False
-        if old and old != service.chat_id:
-            replace = QMessageBox.question(self, "Reassign slot?", "Replace this slot's current chat?",
-                                          QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
-            if not replace:
+        if old and old != identity:
+            title = service.history.chat(old)['title']
+            answer = QMessageBox.question(
+                self.projects_window, "Reassign slot?",
+                f'Replace “{title}” in slot {slot:02d}? It will still be available in chat history.',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes or service.history.slots()[slot] != old:
                 return
-        service.assign_slot(slot, replace=replace)
+        if service.select_chat(identity) and service.assign_slot(slot, replace=bool(old)):
+            self.projects_window.accept()
+            self.response.setFocus()
 
     def change_metadata(self, field):
-        chat = self.controller.current_chat
-        if not chat:
+        identity = self.manager_chat_id()
+        if not identity:
             return
+        chat = self.controller.history.chat(identity)
         if field == 'archived' and not chat['archived']:
-            if QMessageBox.question(self, "Archive chat?", "Archive this chat and clear its slot assignment?",
+            if QMessageBox.question(self.projects_window, "Archive chat?", "Archive this chat and clear its slot assignment?",
                                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                 return
-        self.controller.update_current_chat(**{field: int(not chat[field])})
+        if self.controller.select_chat(identity):
+            self.controller.update_current_chat(**{field: int(not chat[field])})
 
     def delete_chat(self):
-        if self.controller.chat_id and QMessageBox.question(
-                self, "Delete local chat?", "Delete local messages and drafts? This does not delete upstream Codex data.",
+        identity = self.manager_chat_id()
+        if identity and QMessageBox.question(
+                self.projects_window, "Delete local chat?", "Delete local messages and drafts? This does not delete upstream Codex data.",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
-            self.controller.delete_current_chat()
+            if self.controller.select_chat(identity):
+                self.controller.delete_current_chat()
 
     def export_chat(self):
-        if not self.controller.chat_id:
+        identity = self.manager_chat_id()
+        if not identity:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export chat", "conversation.md", "Markdown (*.md)")
+        path, _ = QFileDialog.getSaveFileName(self.projects_window, "Export chat", "conversation.md", "Markdown (*.md)")
         if path:
             try:
                 self.controller.flush_history()
-                Path(path).write_text(self.controller.history.export_markdown(self.controller.chat_id), encoding='utf-8')
+                Path(path).write_text(self.controller.history.export_markdown(identity), encoding='utf-8')
             except (OSError, sqlite3.Error) as exc:
                 self.controller._workspace_failure(exc)
 
@@ -322,16 +370,25 @@ class WorkspaceWindow(QMainWindow):
             return
         self.controller.submit_chat(self.prompt.toPlainText(), self.selected_sandbox(), self.controller.attachment_signature())
 
-    def refresh_sidebar(self):
+    def refresh_manager(self, *, selected_id=None, reset_project=False):
         service = self.controller
         project_id = self.project_picker.currentData()
+        if reset_project:
+            chat = service.current_chat
+            project_id = chat['project_id'] if chat else None
+        else:
+            selected_id = selected_id or self.manager_chat_id()
+        projects = service.history.projects()
         self.project_picker.blockSignals(True)
         self.project_picker.clear()
         self.project_picker.addItem("All projects", None)
-        for project in service.history.projects():
+        for project in projects:
             self.project_picker.addItem(project['title'], project['id'])
         self.project_picker.setCurrentIndex(max(0, self.project_picker.findData(project_id)))
         self.project_picker.blockSignals(False)
+        path = next((p['directory'] for p in projects if p['id'] == project_id), '')
+        self.project_path.setText(path)
+        self.project_path.setVisible(bool(path))
         self.chat_list.blockSignals(True)
         self.chat_list.clear()
         for chat in service.history.chats(self.search.text(), archived=self.archived.isChecked(),
@@ -340,19 +397,45 @@ class WorkspaceWindow(QMainWindow):
             item.setData(Qt.UserRole, chat['id'])
             item.setToolTip(chat['directory'] + ' · ' + chat['backend'] + ' · ' + service.chat_status(chat['id']))
             self.chat_list.addItem(item)
-            if chat['id'] == service.chat_id:
+            if chat['id'] == selected_id:
                 self.chat_list.setCurrentItem(item)
         self.chat_list.blockSignals(False)
-        self._sidebar_revision = service.history_revision
+        self._manager_revision = service.history_revision
+        self.render_manager_actions()
+
+    def render_manager_actions(self):
+        service = self.controller
+        identity = self.manager_chat_id()
+        chat = service.history.chat(identity) if identity else None
+        editable = bool(chat and not service.history_error and not service.runtime_busy(identity))
+        self.open_chat_button.setEnabled(bool(chat))
+        self.assign_button.setEnabled(editable and not chat['archived'])
+        self.chat_actions.setEnabled(bool(chat))
+        self.pin_action.setEnabled(editable)
+        self.archive_action.setEnabled(editable)
+        self.delete_action.setEnabled(editable)
+        self.export_action.setEnabled(bool(chat))
+        self.pin_action.setText('Unpin' if chat and chat['pinned'] else 'Pin')
+        self.archive_action.setText('Restore' if chat and chat['archived'] else 'Archive')
+        for widget in (self.new_chat_button, self.add_project_button):
+            widget.setEnabled(not service.history_error)
+        notice = service.history_error or service.workspace_error
+        self.manager_notice.setText(notice)
+        self.manager_notice.setVisible(bool(notice))
 
     def render(self):
         service = self.controller
         session = service.session
         backend = "Real Codex (local)" if service.mode == "real" else "Simulator (offline)"
-        if self._sidebar_revision != service.history_revision:
-            self.refresh_sidebar()
+        if self.projects_window.isVisible():
+            if self._manager_revision != service.history_revision:
+                self.refresh_manager()
+            else:
+                self.render_manager_actions()
         chat = service.current_chat
-        self.project.setText(session.project)
+        name = Path(chat['directory']).name if chat else ''
+        self.project.setText(name or (chat['directory'] if chat else 'Keybow Workspace'))
+        self.project.setToolTip(name)
         display = service.workspace_input.led_state()
         colors = workspace_frame(display, 0)
         for slot, identity in service.history.slots().items():
@@ -367,16 +450,6 @@ class WorkspaceWindow(QMainWindow):
             self.slot_buttons[slot].setChecked(bool(identity and identity == service.chat_id))
             self.slot_buttons[slot].setToolTip(title + ' · ' + service.chat_status(identity))
             self.slot_buttons[slot].setEnabled(not service.history_error or identity in service.runtimes)
-        self.chat_list.setEnabled(True)
-        for widget in (self.new_chat_button, self.add_project_button):
-            widget.setEnabled(not service.history_error)
-        for widget in (self.assign_button, self.pin_button, self.archive_button, self.delete_button):
-            widget.setEnabled(not service.busy and not service.history_error)
-        self.assign_button.setEnabled(bool(chat) and not service.busy and not service.history_error)
-        self.export_button.setEnabled(bool(chat))
-        if chat:
-            self.pin_button.setText('Unpin' if chat['pinned'] else 'Pin')
-            self.archive_button.setText('Restore' if chat['archived'] else 'Archive')
         editable = bool(chat and not chat['archived'] and not chat['readonly_reason'] and not service.history_error)
         self.prompt.setReadOnly(not editable)
         self.prompt.setPlaceholderText('Write your next request…' if chat else 'Create or select a chat to begin.')
@@ -399,7 +472,10 @@ class WorkspaceWindow(QMainWindow):
             notice = notice or (session.outcome if 'interrupted' in session.outcome.lower() else '')
         self.workspace_notice.setText(notice)
         self.workspace_notice.setVisible(bool(notice))
-        self.status.setText(f"{chat['title'] if chat else 'Debug session'} · {backend} · {session.phase.value} · {service.active_count}/4 active · {service.pending_count} review(s)")
+        status = f"{chat['title'] if chat else 'Debug session'} · {backend}"
+        if not assigned:
+            status += f" · {session.phase.value}"
+        self.status.setText(status)
         self.link_button.setText('Disable Pi link' if service.keybow_server.running else 'Enable Pi link')
         self.review_button.setVisible(session.phase == Phase.APPROVAL)
         self.ack_result_button.setVisible(bool(chat) and service.slot_led_status(service.chat_id) in ('completed', 'failed'))
@@ -438,6 +514,7 @@ class WorkspaceWindow(QMainWindow):
              else ' Per-slot LEDs need the W5 bridge.'))
 
     def hideEvent(self, event):
+        self.projects_window.hide()
         super().hideEvent(event)
         if hasattr(self.controller, 'workspace_input'):
             self.controller.workspace_input.review.invalidate(hide=True)

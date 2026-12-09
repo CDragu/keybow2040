@@ -80,18 +80,18 @@ class WorkspaceInput:
                 return False
             if action == 'assign':
                 c.show_workspace()
-                c.selected_slot = target.slot
-                c.workspace.slot_picker.setCurrentIndex(target.slot - 1)
-                c.workspace.chat_list.setFocus()
+                c.workspace.open_projects(target.slot)
                 if c.runtime_busy(target.conversation_id):
                     return c._workspace_failure('This slot is busy. Stop or resolve it before reassignment.')
-                return c._workspace_failure('Choose a saved chat, then use Assign. Reassignment requires confirmation.')
+                return c._workspace_failure('Choose a saved chat, then use Assign to Slot. Reassignment requires confirmation.')
             selected = c.select_slot(target.slot)
             if action == 'open' or target.conversation_id is None:
                 self.review.invalidate(hide=True)
                 c.show_workspace()
-                c.workspace.slot_picker.setCurrentIndex(target.slot - 1)
-                (c.workspace.response if target.conversation_id else c.workspace.chat_list).setFocus()
+                if target.conversation_id:
+                    c.workspace.response.setFocus()
+                else:
+                    c.workspace.open_projects(target.slot)
             return selected
         if action == 'ask':
             if target is None or target is not c.current_runtime or self.runtime_target() is not target:
