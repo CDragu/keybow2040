@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 from PySide6.QtTest import QTest
 from desktop.app import MainWindow
 from desktop.core import Phase
@@ -194,9 +194,91 @@ class WorkspaceRoutingTests(unittest.TestCase):
         self.edge(6)
         QTest.qWait(780)
         self.assertEqual(self.c.workspace.slot_picker.currentData(),4)
+        self.assertTrue(self.c.workspace.projects_window.isVisible())
+        self.assertEqual(self.c.selected_slot,2)
         self.edge(6,False)
         self.assertEqual(list(self.c.history.slots().values()),self.ids)
         self.assertEqual(len(self.c.history.chats()),4)
+
+    def test_background_key_selects_slot_three_for_next_ask(self):
+        workspace = self.c.workspace
+        self.c.select_slot(3)
+        workspace.prompt.setPlainText('Draft for slot three')
+        self.c.select_slot(1)
+        workspace.hide()
+        other_app = QWidget()
+        self.addCleanup(other_app.close)
+        other_app.show()
+        other_app.activateWindow()
+        self.app.processEvents()
+
+        self.tap(11)
+        self.commit()
+        self.assertEqual(self.c.selected_slot, 3)
+        self.assertEqual(self.c.chat_id, self.ids[2])
+        self.assertTrue(workspace.slot_buttons[3].isChecked())
+        self.assertFalse(workspace.isVisible())
+
+        self.tap(0)
+        self.commit()
+        quick = self.c.quick
+        self.assertTrue(quick.dialog.isVisible())
+        self.assertEqual(quick.dialog.heading.text(), 'Slot 03 · Chat 3')
+        self.assertEqual(quick.target.chat_id, self.ids[2])
+        self.assertEqual(quick.dialog.prompt.toPlainText(), 'Draft for slot three')
+
+    def test_projects_window_browsing_keeps_selected_chat_draft_and_background_run(self):
+        running, wire = self.start(2)
+        self.c.select_slot(3)
+        workspace = self.c.workspace
+        workspace.prompt.setPlainText('Keep this Workspace draft')
+        turn = running.active_turn
+        sent = list(wire.sent)
+
+        workspace.chats_button.click()
+        self.assertTrue(workspace.projects_window.isVisible())
+        self.assertEqual(workspace.project_picker.currentData(), self.c.current_chat['project_id'])
+        self.assertEqual(workspace.project.text(), Path.cwd().name)
+        self.assertEqual(workspace.project_path.text(), self.c.current_chat['directory'])
+        workspace.search.setText('Chat 1')
+        self.assertEqual(workspace.chat_list.count(), 1)
+        workspace.chat_list.setCurrentRow(0)
+        self.assertEqual(workspace.manager_chat_id(), self.ids[0])
+        self.assertEqual(self.c.chat_id, self.ids[2])
+        QTest.keyClick(workspace.projects_window, Qt.Key_Escape)
+
+        self.assertFalse(workspace.projects_window.isVisible())
+        self.assertEqual(self.c.selected_slot, 3)
+        self.assertEqual(self.c.chat_id, self.ids[2])
+        self.assertTrue(workspace.slot_buttons[3].isChecked())
+        self.assertEqual(workspace.prompt.toPlainText(), 'Keep this Workspace draft')
+        self.assertEqual(self.c.current_chat['draft'], 'Keep this Workspace draft')
+        self.assertEqual(running.session.phase, Phase.WORKING)
+        self.assertIs(running.active_turn, turn)
+        self.assertEqual(wire.sent, sent)
+        self.assertIn('Working', workspace.slot_buttons[2].text())
+
+    def test_manager_confirms_slot_replacement_and_keeps_displaced_chat(self):
+        workspace = self.c.workspace
+        project_id = self.c.current_chat['project_id']
+        saved = self.c.history.create_chat(project_id, 'Saved chat', 'real')
+        workspace.chats_button.click()
+        workspace.search.setText('Saved chat')
+        workspace.chat_list.setCurrentRow(0)
+        workspace.slot_picker.setCurrentIndex(2)
+
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.No):
+            workspace.assign_button.click()
+        self.assertEqual(self.c.history.slots()[3], self.ids[2])
+        self.assertEqual(self.c.chat_id, self.ids[0])
+
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes) as question:
+            workspace.assign_button.click()
+        self.assertIn('Chat 3', question.call_args.args[2])
+        self.assertEqual(self.c.history.slots()[3], saved)
+        self.assertEqual(self.c.history.chat(self.ids[2])['title'], 'Chat 3')
+        self.assertEqual(self.c.chat_id, saved)
+        self.assertFalse(workspace.projects_window.isVisible())
 
     def test_ask_opens_idle_captured_draft_spares_inert_and_stop_is_isolated(self):
         one,wire1 = self.start(1)
@@ -276,6 +358,7 @@ class WorkspaceRoutingTests(unittest.TestCase):
         self.tap(10)
         self.assertEqual(self.c.selected_slot,2)
         self.assertEqual(self.c.workspace.slot_picker.currentData(),2)
+        self.assertTrue(self.c.workspace.projects_window.isVisible())
         self.assertEqual(len(self.c.history.chats()),before)
         self.tap(3)
         self.commit()
