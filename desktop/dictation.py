@@ -36,6 +36,7 @@ class DictationService:
         self.started = 0
         self.finishing = 0
         self.last_chat = None
+        self.unsaved_workspace_draft = None
         self.settings = None
         controller.changed.connect(self.check_context)
 
@@ -53,6 +54,7 @@ class DictationService:
         self.cancel('Voice settings changed; recording discarded.')
         try:
             self.c.history.set_preference('dictation_enabled','1' if enabled else '0')
+            self.state = 'idle'
             self.message = ('Local Windows speech · hold Speak; release to transcribe.' if enabled
                             else 'Voice off · no microphone is open.')
             self.c.changed.emit()
@@ -96,10 +98,13 @@ class DictationService:
             return self.fail(c.quick.blocked() or 'The captured chat changed. Release Speak and try again.')
         if source == 'Pi' and (not c.debug._live_pi() or not c.keybow_server.events.empty()):
             return self.fail('Pi input changed. Release Speak and try again.')
-        d = c.quick.dialog
-        if not d or not d.isVisible() or c.quick.sent or not c.quick.valid(c.quick.target):
-            if not c.quick.open():
-                return self.fail(c.quick.status)
+        if source == 'workspace':
+            c.poll_backends()  # settle idle backend teardown before capturing its generation
+        else:
+            dialog = c.quick.dialog
+            if not dialog or not dialog.isVisible() or c.quick.sent or not c.quick.valid(c.quick.target):
+                if not c.quick.open():
+                    return self.fail(c.quick.status)
         signature = (c.session.identity,c.session.run_id,c.real_backend.generation)
         if source == 'Pi' and c.workspace_input.signature not in (None,signature):
             return self.fail('Backend changed while opening voice. Release Speak and try again.')
@@ -191,7 +196,9 @@ class DictationService:
                     else:
                         self.state, self.message = 'error', 'Could not save the transcript. Copy the unsaved text before closing; Send is disabled.'
                         quick = self.c.quick
-                        if quick.dialog:
+                        if target.source == 'workspace':
+                            self.unsaved_workspace_draft = (target.chat_id, combined)
+                        elif quick.dialog:
                             quick.save_error = self.message
                             quick.rendering = True
                             quick.dialog.prompt.setPlainText(combined)

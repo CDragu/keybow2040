@@ -93,6 +93,48 @@ class DictationUiTests(unittest.TestCase):
         self.assertEqual(self.backend.starts,[])
         self.assertIn('Windows',self.voice.message)
 
+    def test_workspace_mic_transcribes_inline_only_when_enabled(self):
+        workspace = self.c.workspace
+        self.assertTrue(workspace.mic_button.isHidden())
+        self.assertEqual(workspace.voice_settings.y(), workspace.chats_button.y())
+        workspace.prompt.setPlainText('Existing request')
+        self.voice.configure(True)
+        self.assertTrue(workspace.mic_button.isVisible())
+        QTest.mousePress(workspace.mic_button, Qt.LeftButton)
+        self.assertEqual(len(self.backend.starts), 1)
+        self.assertFalse(self.d.isVisible())
+        self.assertFalse(workspace.send_button.isEnabled())
+
+        self.backend.emit('recording', 'en-GB')
+        self.voice.poll()
+        self.assertIn('Recording locally', workspace.voice_status.text())
+        QTest.mouseRelease(workspace.mic_button, Qt.LeftButton)
+        self.assertEqual(self.backend.stops, self.backend.starts)
+        self.backend.emit('transcript', 'Add a test')
+        self.voice.poll()
+
+        self.assertEqual(workspace.prompt.toPlainText(), 'Existing request\nAdd a test')
+        self.assertEqual(self.c.current_chat['draft'], 'Existing request\nAdd a test')
+        self.assertFalse(self.c.busy)
+        self.assertFalse(self.d.isVisible())
+        self.assertTrue(workspace.send_button.isEnabled())
+        self.voice.configure(False)
+        self.assertTrue(workspace.mic_button.isHidden())
+        self.assertTrue(workspace.voice_status.isHidden())
+
+    def test_hiding_workspace_cancels_held_mic_and_discards_late_speech(self):
+        workspace = self.c.workspace
+        workspace.prompt.setPlainText('Keep this draft')
+        self.voice.configure(True)
+        QTest.mousePress(workspace.mic_button, Qt.LeftButton)
+        self.assertTrue(self.voice.active)
+        workspace.hide()
+        self.assertFalse(self.voice.active)
+        self.assertEqual(self.backend.cancelled, 1)
+        self.backend.emit('transcript', 'Discard this')
+        self.voice.poll()
+        self.assertEqual(self.c.current_chat['draft'], 'Keep this draft')
+
     def test_release_transcribes_into_editable_existing_draft_without_send(self):
         self.c.save_draft('Existing request')
         token = self.start()
