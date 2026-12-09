@@ -2,7 +2,7 @@
 from pathlib import Path
 import sqlite3
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
@@ -39,6 +39,7 @@ class WorkspaceWindow(QMainWindow):
         self._manager_revision = None
         self._rendering = False
         self._pressed_message = None
+        self._voice_target = None
         self.setWindowTitle("Keybow Codex • Workspace")
         self.resize(1280, 860)
         self.setMinimumSize(980, 720)
@@ -61,6 +62,9 @@ class WorkspaceWindow(QMainWindow):
         self.chats_button = QPushButton("Projects && Chats…")
         self.chats_button.clicked.connect(lambda: self.open_projects())
         header.addWidget(self.chats_button)
+        self.voice_settings = QPushButton('Voice settings…')
+        self.voice_settings.clicked.connect(controller.dictation.open_settings)
+        header.addWidget(self.voice_settings)
         self.quick_button = QPushButton('Quick Command')
         self.quick_button.clicked.connect(controller.show_quick_command)
         header.addWidget(self.quick_button)
@@ -81,13 +85,6 @@ class WorkspaceWindow(QMainWindow):
         layout.addLayout(slots)
         self.music_status = label('', 'muted')
         layout.addWidget(self.music_status)
-        self.voice_status = label('', 'muted')
-        self.voice_settings = QPushButton('Voice settings…')
-        self.voice_settings.clicked.connect(controller.dictation.open_settings)
-        voice_row = QHBoxLayout()
-        voice_row.addWidget(self.voice_settings)
-        voice_row.addWidget(self.voice_status,1)
-        layout.addLayout(voice_row)
 
         chat_status = QHBoxLayout()
         self.status = label("", "muted")
@@ -149,6 +146,13 @@ class WorkspaceWindow(QMainWindow):
         self.stop_button = QPushButton("Stop")
         self.stop_button.setAccessibleName("Stop current turn")
         controller.debug.bind_stop(self.stop_button)
+        self.mic_button = QPushButton('🎙')
+        self.mic_button.setAccessibleName('Hold microphone to dictate')
+        self.mic_button.setToolTip('Hold to dictate. Release to add speech to the draft.')
+        self.mic_button.installEventFilter(self)
+        self.mic_button.pressed.connect(self.start_voice)
+        self.mic_button.released.connect(self.stop_voice)
+        commands.addWidget(self.mic_button)
         commands.addWidget(self.stop_button)
         self.send_button = QPushButton("Send")
         self.send_button.setObjectName("sendMessage")
@@ -156,6 +160,8 @@ class WorkspaceWindow(QMainWindow):
         self.send_button.clicked.connect(self.send)
         commands.addWidget(self.send_button)
         composer_layout.addLayout(commands)
+        self.voice_status = label('', 'muted')
+        composer_layout.addWidget(self.voice_status)
         conversation_layout.addWidget(self.composer)
         layout.addWidget(conversation_panel, 1)
         self.workspace_notice = label("", "badge")
@@ -347,6 +353,25 @@ class WorkspaceWindow(QMainWindow):
             except (OSError, sqlite3.Error) as exc:
                 self.controller._workspace_failure(exc)
 
+    def start_voice(self):
+        self._voice_target = self.controller.dictation.start(
+            self.controller.current_runtime, source='workspace')
+
+    def stop_voice(self):
+        target, self._voice_target = self._voice_target, None
+        self.controller.dictation.stop(target)
+
+    def eventFilter(self, watched, event):
+        if (watched is self.mic_button
+                and event.type() in (QEvent.FocusOut, QEvent.Hide, QEvent.UngrabMouse)):
+            self.cancel_held_voice()
+        return super().eventFilter(watched, event)
+
+    def cancel_held_voice(self):
+        target, self._voice_target = self._voice_target, None
+        if target is not None and self.controller.dictation.target is target:
+            self.controller.dictation.cancel('Microphone control lost focus; recording discarded.')
+
     def save_draft(self):
         if not self._rendering:
             self.controller.save_draft(self.prompt.toPlainText())
@@ -454,10 +479,18 @@ class WorkspaceWindow(QMainWindow):
         self.prompt.setReadOnly(not editable)
         self.prompt.setPlaceholderText('Write your next request…' if chat else 'Create or select a chat to begin.')
         assigned = bool(chat and chat['id'] in service.history.slots().values())
-        self.send_button.setEnabled(editable and assigned and not service.busy and not service.debug._session_locked)
-        if service.dictation.active:
-            self.send_button.setEnabled(False)
-        self.voice_status.setText(service.dictation.message)
+        voice = service.dictation
+        can_send = editable and assigned and not service.busy and not service.debug._session_locked
+        self.send_button.setEnabled(can_send and not voice.active)
+        self.mic_button.setVisible(voice.enabled)
+        # Keep the button enabled during this gesture so Qt delivers its release.
+        inline_recording = (voice.target and voice.target.source == 'workspace'
+                            and voice.state in ('preparing', 'recording'))
+        self.mic_button.setEnabled(bool(inline_recording or (can_send and not voice.active
+                                      and service.history.slots()[service.selected_slot] == service.chat_id)))
+        self.voice_settings.setEnabled(not voice.active)
+        self.voice_status.setText(voice.message)
+        self.voice_status.setVisible(voice.enabled and voice.state != 'idle')
         count = len(service.attachment_signature())
         self.context_button.setText(f'Context · {count}…' if count else 'Context…')
         self.context_button.setEnabled(editable and not service.busy and not service.dictation.active)
@@ -489,6 +522,8 @@ class WorkspaceWindow(QMainWindow):
             'Approval pending for this chat. Open Review selected request before deciding.' if session.phase == Phase.APPROVAL
             else f'{service.pending_count} other chat(s) need review. Select their slot, then open its review.')
         draft = chat['draft'] if chat else session.prompt
+        if voice.unsaved_workspace_draft and voice.unsaved_workspace_draft[0] == service.chat_id:
+            draft = voice.unsaved_workspace_draft[1]
         entries = []
         if chat:
             entries = service.history.turns(chat['id'])
@@ -514,6 +549,7 @@ class WorkspaceWindow(QMainWindow):
              else ' Per-slot LEDs need the W5 bridge.'))
 
     def hideEvent(self, event):
+        self.cancel_held_voice()
         self.projects_window.hide()
         super().hideEvent(event)
         if hasattr(self.controller, 'workspace_input'):

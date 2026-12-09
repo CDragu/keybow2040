@@ -97,7 +97,7 @@ class WorkspaceUiTests(unittest.TestCase):
     def test_scrolling_history_preserves_read_position_and_follows_when_at_bottom(self):
         self.service.show_workspace()
         workspace = self.service.workspace
-        self.debug.session.append_output('Earlier message\n' * 200)
+        self.debug.session.append_output('Earlier message\n\n' * 200)
         self.app.processEvents()
         bar = workspace.response.verticalScrollBar()
         self.assertGreater(bar.maximum(), 0)
